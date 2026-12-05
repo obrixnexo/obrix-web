@@ -1,0 +1,92 @@
+/* Panel con efecto vidrio: menú y contenido flotan sobre una foto difuminada (img/fondo-panel.jpg).
+   Solo afecta al panel (.shell); la tienda pública no cambia. Los colores van en variables para el modo oscuro. */
+:root {
+  --g-photo-tint: rgba(255, 255, 255, 0);
+  --g-side: rgba(255, 255, 255, .4);
+  --g-main: rgba(255, 255, 255, .26);
+  --g-card: rgba(255, 255, 255, .58);
+  --g-card-strong: rgba(255, 255, 255, .62);
+  --g-line: rgba(255, 255, 255, .7);
+  --g-edge: rgba(255, 255, 255, .55);
+  --g-shadow: 0 6px 24px rgba(15, 42, 74, .07);
+  --g-shadow-big: 0 12px 44px rgba(15, 42, 74, .13);
+  --g-hover: rgba(255, 255, 255, .45);
+  --g-pill: rgba(255, 255, 255, .92);
+  --g-pill-ink: #0f2a4a;
+  --g-ink-soft: #3d4c5e;
+  --g-rule: rgba(15, 42, 74, .1);
+  --g-th: rgba(255, 255, 255, .35);
+}
+:root[data-theme="dark"] {
+  --g-photo-tint: rgba(8, 16, 28, .72);
+  --g-side: rgba(16, 28, 44, .55);
+  --g-main: rgba(16, 28, 44, .35);
+  --g-card: rgba(22, 36, 54, .66);
+  --g-card-strong: rgba(30, 46, 66, .7);
+  --g-line: rgba(255, 255, 255, .09);
+  --g-edge: rgba(255, 255, 255, .1);
+  --g-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+  --g-shadow-big: 0 12px 44px rgba(0, 0, 0, .35);
+  --g-hover: rgba(255, 255, 255, .07);
+  --g-pill: rgba(255, 255, 255, .14);
+  --g-pill-ink: #fff;
+  --g-ink-soft: var(--ink-muted);
+  --g-rule: rgba(255, 255, 255, .08);
+  --g-th: rgba(255, 255, 255, .04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --g-photo-tint: rgba(8, 16, 28, .72);
+    --g-side: rgba(16, 28, 44, .55);
+    --g-main: rgba(16, 28, 44, .35);
+    --g-card: rgba(22, 36, 54, .66);
+    --g-card-strong: rgba(30, 46, 66, .7);
+    --g-line: rgba(255, 255, 255, .09);
+    --g-edge: rgba(255, 255, 255, .1);
+    --g-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+    --g-shadow-big: 0 12px 44px rgba(0, 0, 0, .35);
+    --g-hover: rgba(255, 255, 255, .07);
+    --g-pill: rgba(255, 255, 255, .14);
+    --g-pill-ink: #fff;
+    --g-ink-soft: var(--ink-muted);
+    --g-rule: rgba(255, 255, 255, .08);
+    --g-th: rgba(255, 255, 255, .04);
+  }
+}
+
+.shell { position: relative; isolation: isolate; padding: 14px; gap: 14px; }
+.shell::before { content: ''; position: fixed; inset: 0; z-index: -1; background: linear-gradient(var(--g-photo-tint), var(--g-photo-tint)), url(../img/fondo-panel.jpg) center / cover; }
+@media (min-width: 861px) { .shell { grid-template-columns: 240px 1fr; } }
+
+.side { top: 14px; height: calc(100vh - 28px); border-radius: 24px; border: 1px solid var(--g-edge); background: var(--g-side); backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4); box-shadow: var(--g-shadow-big); }
+.side-foot { border-top-color: var(--g-rule); }
+.nav:hover { background: var(--g-hover); }
+.side-role, .side-foot, .side-foot .btn, .nav { color: var(--g-ink-soft); }
+.nav[aria-current="page"] { background: var(--g-pill); color: var(--g-pill-ink); box-shadow: 0 2px 10px rgba(15, 42, 74, .12); }
+
+.main { border-radius: 28px; border: 1px solid var(--g-edge); background: var(--g-main); backdrop-filter: blur(30px) saturate(1.3); -webkit-backdrop-filter: blur(30px) saturate(1.3); box-shadow: var(--g-shadow-big); overflow: hidden; }
+.main-h .sub { color: var(--g-ink-soft); }
+
+/* tarjetas translúcidas con borde de luz */
+.kpi, .dash-card, .obra, .scard, .shell .tablewrap, .shell .projcard, .shell .form-card, .hdr-bell, .stlegend button, .chip, .seg[role="group"], .segctl, .shell .banner {
+  background: var(--g-card); border: 1px solid var(--g-line); box-shadow: var(--g-shadow);
+}
+.todo button { background: var(--g-card-strong); box-shadow: none; }
+.kpi-ic, .obra-bar, .scard-img, .scard-ph { background-color: var(--g-card-strong); }
+.kpi.dash-hero { background: linear-gradient(140deg, rgba(15, 42, 74, .9), rgba(29, 58, 92, .78)); border-color: rgba(255, 255, 255, .2); box-shadow: 0 12px 32px rgba(15, 42, 74, .28); }
+.kpi.dash-hero .kpi-ic { background: rgba(255, 255, 255, .14); }
+.shell th { background: var(--g-th); }
+.shell td { border-bottom-color: var(--g-rule); }
+.chip[aria-pressed="true"], .seg button[aria-pressed="true"] { background: #0f2a4a; color: #fff; border-color: #0f2a4a; }
+.scard:hover { box-shadow: 0 14px 36px rgba(15, 42, 74, .16); }
+.kpi-note, .obra-f, .obra-n span, .scard-price small, .scard-meta, .dash-card-h p, .ov-total, .shell .muted { color: var(--g-ink-soft); }
+
+@media (max-width: 860px) {
+  .shell { padding: 8px; gap: 8px; }
+  .side { position: static; height: auto; border-radius: 20px; }
+  .main { border-radius: 20px; }
+}
+/* quien pide menos efectos en su equipo ve paneles sólidos, sin difuminado */
+@media (prefers-reduced-transparency: reduce) {
+  .side, .main { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--surface); }
+}
