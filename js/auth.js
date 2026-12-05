@@ -150,13 +150,14 @@ function viewPanel() {
       <button class="nav" onclick="openNotifications()" aria-label="Avisos${unread ? `, ${unread} sin leer` : ''}">${ICON.bell}<span>Avisos</span>${unread ? `<span class="count">${unread}</span>` : ''}</button>
       ${nav.map(n => { const c = page.counts?.[n.id] || (n.id === 'aprobaciones' ? S.approvalsPending || '' : ''); return `<button class="nav" ${cur === n.id ? 'aria-current="page"' : ''} onclick="goPanel('${n.id}')">${ICON[n.icon]}<span>${n.label}</span>${c ? `<span class="count">${c}</span>` : ''}</button>`; }).join('')}
       <div class="side-foot">
-        <span><b style="color:#fff">${esc(u.fullName)}</b><br>${esc(u.email)}</span>
-        <button class="btn btn-ghost btn-sm" style="color:var(--ink-on-navy-muted);justify-content:flex-start" onclick="S.view='password'; render()">Cambiar contraseña</button>
-        <button class="btn btn-ghost btn-sm" style="color:var(--ink-on-navy-muted);justify-content:flex-start" onclick="logout('Sesión cerrada.')">${ICON.logout} Cerrar sesión</button>
+        <div class="side-user"><span class="avatar" aria-hidden="true">${esc((u.fullName || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase())}</span><span><b>${esc(u.fullName)}</b><small>${esc(u.email)}</small></span></div>
+        <button class="btn btn-ghost btn-sm" onclick="S.view='password'; render()">Cambiar contraseña</button>
+        <button class="btn btn-ghost btn-sm" onclick="logout('Sesión cerrada.')">${ICON.logout} Cerrar sesión</button>
       </div>
     </aside>
     <main class="main">
-      <div class="main-h"><h2>${page.title}${page.sub ? `<span class="sub">${page.sub}</span>` : ''}</h2>${page.actions || ''}</div>
+      <div class="main-h ${page.big ? 'big' : ''}"><h2>${page.title}${page.sub ? `<span class="sub">${page.sub}</span>` : ''}</h2>${page.actions || ''}
+        <button class="hdr-bell" onclick="openNotifications()" aria-label="Avisos${unread ? `, ${unread} sin leer` : ''}">${ICON.bell}${unread ? `<span class="count">${unread > 99 ? '99+' : unread}</span>` : ''}</button></div>
       <div class="content">${page.content}</div>
     </main>
   </div>`;

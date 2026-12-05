@@ -85,38 +85,113 @@ function dashData() {
 }
 
 /* ---------------- vista ---------------- */
+/* Estados de los saldos en la barra del Resumen: en orden del flujo (tonos de azul que se oscurecen),
+   "En la tienda" en naranja (la meta), "Por corregir" en rojo y lo que salió del flujo en gris. */
+const DASH_STATUS = [
+  { key: 'draft', label: 'Borradores', st: ['DRAFT'], filter: 'DRAFT' },
+  { key: 'approval', label: 'Por aprobar', st: ['PENDING_APPROVAL'], filter: 'PENDING_APPROVAL' },
+  { key: 'review', label: 'Revisión de Obrix', st: ['PENDING_REVIEW'], filter: 'PENDING_REVIEW' },
+  { key: 'store', label: 'En la tienda', st: ['PUBLISHED'], filter: 'PUBLISHED' },
+  { key: 'sold', label: 'Agotados', st: ['SOLD_OUT'], filter: 'SOLD_OUT' },
+  { key: 'fix', label: 'Por corregir', st: ['REJECTED', 'OBSERVED'], filter: 'REJECTED' },
+  { key: 'off', label: 'Pausados o vencidos', st: ['PAUSED', 'EXPIRED'], filter: 'PAUSED' }
+];
+const DI = {
+  trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 010-4h13v4"/><path d="M3 5v14a2 2 0 002 2h15V7"/><circle cx="16" cy="14" r="1.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  store: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 01-6 0 3 3 0 01-6 0 3 3 0 01-6 0z"/><path d="M5 13v7h14v-7"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>'
+};
+
+/** Ventas (lo que recibe la constructora) de un mes 'AAAA-MM', con pedidos ya pagados. */
+function dashMonthSales(ym) {
+  return (S.panel.data.orders || []).filter(o => DASH_PAID.includes(o.status) && limaYM(o.createdAt) === ym).reduce((a, o) => a + num(o.netTotal), 0);
+}
+function dashKpis(D) {
+  const now = dashToday(), y = +now.slice(0, 4), m = +now.slice(5, 7);
+  const ym = now.slice(0, 7), prev = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+  const cur = dashMonthSales(ym), last = dashMonthSales(prev);
+  const delta = last > 0 ? Math.round((cur - last) / last * 100) : null;
+  const L = S.panel.data.listings || [];
+  const pill = delta == null ? `<span class="kpi-note">Primer mes con ventas</span>`
+    : `<span class="kpi-delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '↑' : '↓'} ${Math.abs(delta)} %</span><span class="kpi-note">vs. ${MONTHS_FULL[+prev.slice(5, 7) - 1]}</span>`;
+  return [
+    { icon: 'trend', label: 'Ventas de este mes', value: `<span class="kpi-v">${money0(cur)}</span>`, foot: pill },
+    { icon: 'wallet', label: 'Recuperado con tus saldos', value: `<span class="kpi-v" id="dash-hero" data-value="${Math.round(D.recovered)}">${money0(D.recovered)}</span>`, foot: `<span class="kpi-note">${D.recoveredOrders} ${D.recoveredOrders === 1 ? 'pedido liquidado' : 'pedidos liquidados'}</span>`, cls: 'dash-hero' },
+    { icon: 'clock', label: 'Por recibir', value: `<span class="kpi-v">${money0(D.toReceive)}</span>`, foot: '<span class="kpi-note">Pagado por el comprador, falta liquidar</span>' },
+    { icon: 'store', label: 'En la tienda ahora', value: `<span class="kpi-v">${money0(D.inStore)}</span>`, foot: `<span class="kpi-note">${L.filter(l => l.status === 'PUBLISHED').length} saldos publicados</span>` }
+  ];
+}
+function statusBar() {
+  const L = S.panel.data.listings || [], total = L.length;
+  const parts = DASH_STATUS.map(s => ({ ...s, n: L.filter(l => s.st.includes(l.status)).length }));
+  const go = f => `S.panel.nextFilter='${f}'; goPanel('saldos')`;
+  if (!total) return `<p class="muted">Aún no tienes saldos. <button class="btn btn-primary btn-sm" onclick="newListing()">${ICON.plus} Publicar saldo</button></p>`;
+  return `<div class="stbar" role="group" aria-label="Saldos por estado">${parts.filter(p => p.n).map(p => `<button class="st-${p.key}" style="flex:${p.n}" onclick="${go(p.filter)}" aria-label="${esc(p.label)}: ${p.n}" title="${esc(p.label)}: ${p.n}"></button>`).join('')}</div>
+    <ul class="stlegend">${parts.map(p => `<li><button onclick="${go(p.filter)}" ${p.n ? '' : 'class="zero"'}><i class="st-${p.key}"></i><span>${esc(p.label)}</span><b>${p.n}</b></button></li>`).join('')}</ul>`;
+}
+function todoList(D) {
+  const L = S.panel.data.listings || [];
+  const items = [];
+  if (isApprover() && S.approvalsPending) items.push({ tone: 'warn', icon: ICON.stamp, text: `${S.approvalsPending} ${S.approvalsPending === 1 ? 'saldo espera' : 'saldos esperan'} tu aprobación`, act: "goPanel('aprobaciones')" });
+  const fix = L.filter(l => ['REJECTED', 'OBSERVED'].includes(l.status)).length;
+  if (fix) items.push({ tone: 'bad', icon: DI.alert, text: `${fix} ${fix === 1 ? 'saldo para corregir' : 'saldos para corregir'}`, act: `S.panel.nextFilter='${D.hasRejected ? 'REJECTED' : 'OBSERVED'}'; goPanel('saldos')` });
+  if (D.toDeliver) items.push({ tone: 'ok', icon: ICON.truck, text: `${D.toDeliver} ${D.toDeliver === 1 ? 'pedido pagado espera' : 'pedidos pagados esperan'} entrega`, act: "S.panel.nextFilter='CONFIRMED'; goPanel('pedidos')" });
+  D.expiring.slice(0, 3).forEach(l => { const n = daysUntil(l.pickupDeadline); items.push({ tone: n <= 3 ? 'bad' : 'warn', icon: DI.clock, text: `${esc(l.title)}`, sub: n <= 0 ? 'Vence hoy' : n === 1 ? 'Vence mañana' : `Vence en ${n} días`, act: `openListing('${l.id}')` }); });
+  if (!items.length) return `<p class="todo-ok">${ICON.check} Todo al día: nada pendiente por ahora.</p>`;
+  return `<ul class="todo">${items.map(i => `<li><button class="todo-${i.tone}" onclick="${i.act}"><span class="todo-ic">${i.icon}</span><span class="todo-t">${i.text}${i.sub ? `<small>${esc(i.sub)}</small>` : ''}</span>${DI.chev}</button></li>`).join('')}</ul>`;
+}
+function obraCards() {
+  const d = S.panel.data, P = d.projects || [], L = d.listings || [], O = d.orders || [];
+  if (!P.length) return noData('Sin obras', 'Crea tu primera obra para publicar saldos.');
+  return `<div class="obras">${P.map(p => {
+    const pl = L.filter(l => l.projectId === p.id && l.status !== 'DRAFT');
+    const val = l => num(l.price?.netUnitPrice);
+    const all = pl.reduce((a, l) => a + val(l) * num(l.quantityTotal), 0);
+    const moved = pl.reduce((a, l) => a + val(l) * (num(l.quantityTotal) - num(l.quantityAvailable)), 0);
+    const pct = all > 0 ? Math.round(moved / all * 100) : 0;
+    const po = O.filter(o => o.projectId === p.id && o.status !== 'CANCELLED');
+    const rec = po.filter(o => o.status === 'CLOSED').reduce((a, o) => a + num(o.netTotal), 0);
+    const pub = pl.filter(l => l.status === 'PUBLISHED').length;
+    return `<article class="obra">
+      <div class="obra-h"><span class="loc">${ICON.pin}${esc(p.district)}</span>${p.status === 'ACTIVE' ? '' : '<span class="badge b-neutral">Cerrada</span>'}</div>
+      <h4>${esc(p.name)}</h4>
+      <div class="obra-n"><b>${pub}</b><span>${pub === 1 ? 'saldo en la tienda' : 'saldos en la tienda'}</span></div>
+      <div class="obra-bar" role="img" aria-label="${pct} % del valor de sus saldos ya vendido o reservado"><i style="width:${pct}%"></i></div>
+      <div class="obra-f"><span>${pct} % vendido</span><span>${money0(rec)} recuperado · ${po.length} ${po.length === 1 ? 'pedido' : 'pedidos'}</span></div>
+    </article>`;
+  }).join('')}</div>`;
+}
+
 function dashboardContent() {
   const D = dashData(), O = S.panel.data.orders || [];
   setTimeout(animateDashHero, 30);
   const tipData = (title, rows, foot) => esc(JSON.stringify({ title, rows, foot }));
-  return `<section class="dash-today" aria-label="Tu constructora hoy">
-      <div class="dash-hero">
-        <span class="dash-eyebrow">Recuperado con tus saldos</span>
-        <div class="dash-figure" id="dash-hero" data-value="${Math.round(D.recovered)}">${money0(D.recovered)}</div>
-        <p class="dash-hero-sub">${D.recoveredOrders ? `${D.recoveredOrders} ${D.recoveredOrders === 1 ? 'pedido liquidado' : 'pedidos liquidados'}: material que no terminó en desmonte.` : 'Cuando se liquide tu primer pedido, aquí verás lo que recuperaste.'}</p>
-        <dl class="dash-facts">
-          <div><dt>Por recibir</dt><dd>${money0(D.toReceive)}</dd></div>
-          <div><dt>En la tienda ahora</dt><dd>${money0(D.inStore)}</dd></div>
-          <div><dt>Pedidos por entregar</dt><dd>${D.toDeliver}</dd></div>
-        </dl>
+  return `<section class="kpis" aria-label="Tu constructora en números">${dashKpis(D).map(k => `<div class="kpi ${k.cls || ''}">
+      <div class="kpi-h"><span class="kpi-ic">${DI[k.icon]}</span><span>${k.label}</span></div>${k.value}<div class="kpi-f">${k.foot}</div></div>`).join('')}</section>
+
+    <section class="ov-row">
+      <div class="dash-card ov-status">
+        <div class="dash-card-h"><div><h3>Tus saldos hoy</h3><p class="muted">Toca un estado para ver esos saldos</p></div><span class="ov-total"><b>${(S.panel.data.listings || []).length}</b> saldos</span></div>
+        ${statusBar()}
       </div>
-      <div class="dash-card dash-flow">
-        <div class="dash-card-h"><h3>Tus saldos hoy</h3>${D.toFix ? `<button class="badge b-danger dash-fix" onclick="S.panel.nextFilter='${D.hasRejected ? 'REJECTED' : 'OBSERVED'}'; goPanel('saldos')">${D.toFix} para corregir</button>` : ''}</div>
-        <ol class="flow">${D.pipeline.map(s => `<li><button onclick="S.panel.nextFilter='${s.filter}'; goPanel('saldos')" ${s.n ? '' : 'class="zero"'} aria-label="${esc(s.label)}: ${s.n}"><b>${s.n}</b><span>${esc(s.label)}</span></button></li>`).join('')}</ol>
-        ${D.expiring.length ? `<div class="dash-expiring"><h4>Se vencen en los próximos 14 días</h4><ul>${D.expiring.slice(0, 4).map(l => { const n = daysUntil(l.pickupDeadline); return `<li><button onclick="openListing('${l.id}')"><span class="t">${esc(l.title)}</span><span class="badge ${n <= 3 ? 'b-danger' : 'b-warning'}">${n <= 0 ? 'Vence hoy' : n === 1 ? 'Vence mañana' : `${n} días`}</span></button></li>`; }).join('')}</ul>${D.expiring.length > 4 ? `<p class="muted">y ${D.expiring.length - 4} más</p>` : ''}</div>`
-          : `<p class="dash-ok">${ICON.check} Ningún saldo publicado vence en los próximos 14 días.</p>`}
-      </div>
+      <div class="dash-card ov-todo"><div class="dash-card-h"><h3>Para hoy</h3></div>${todoList(D)}</div>
     </section>
-    ${isApprover() && S.approvalsPending ? `<div class="banner">${ICON.stamp}<span>Tienes ${S.approvalsPending} ${S.approvalsPending === 1 ? 'saldo esperando' : 'saldos esperando'} tu aprobación. <button class="btn btn-primary btn-sm" onclick="goPanel('aprobaciones')">Revisar</button></span></div>` : ''}
+
+    <section class="ov-sec">
+      <div class="ov-sec-h"><h3>Tus obras</h3>${isCompanyAdmin() ? `<button class="btn btn-ghost btn-sm" onclick="goPanel('obras')">Ver obras ${DI.chev}</button>` : ''}</div>
+      ${obraCards()}
+    </section>
 
     <section class="dash-sales" aria-labelledby="dash-sales-h">
       <div class="dash-sales-h">
         <div><h3 id="dash-sales-h">Ventas</h3><p class="muted">${money0(D.periodTotal)} en ${D.periodOrders} ${D.periodOrders === 1 ? 'pedido pagado' : 'pedidos pagados'} · lo que recibe tu constructora, sin IGV ni comisión</p></div>
         <div class="seg" role="group" aria-label="Periodo">${DASH_RANGES.map(([v, t]) => `<button aria-pressed="${D.months === v}" onclick="S.panel.range=${v}; render()">${t}</button>`).join('')}</div>
       </div>
-      <div class="viz-legend" aria-label="Leyenda">${DASH_SERIES.map(s => `<span><i class="sw ${s.css}"></i>${s.label} <small class="muted">· ${s.help}</small></span>`).join('')}</div>
       <div class="dash-grid">
-        <div class="dash-card span2"><h4>Por mes</h4>${columnsChart(D.byMonth, tipData)}</div>
+        <div class="dash-card span2"><div class="dash-card-h"><h4>Por mes</h4><div class="viz-legend" aria-label="Leyenda">${DASH_SERIES.map(s => `<span title="${esc(s.help)}"><i class="sw ${s.css}"></i>${s.label}</span>`).join('')}</div></div>${columnsChart(D.byMonth, tipData)}</div>
         <div class="dash-card"><h4>Por obra</h4>${barsChart(D.byProject.slice(0, 6), tipData, 'Aún no hay ventas en este periodo.')}</div>
         <div class="dash-card"><h4>Lo que más se vende</h4>${barsChart(D.byMaterial.slice(0, 6), tipData, 'Aún no hay ventas en este periodo.')}</div>
       </div>
@@ -126,8 +201,10 @@ function dashboardContent() {
       </details>
     </section>
 
-    <h3 style="font-size:15px">Obras</h3>${projectCards()}
-    <h3 style="font-size:15px">Últimos pedidos</h3>${ordersTable(O.slice(0, 5))}`;
+    <section class="ov-sec">
+      <div class="ov-sec-h"><h3>Últimos pedidos</h3><button class="btn btn-ghost btn-sm" onclick="goPanel('pedidos')">Ver todos ${DI.chev}</button></div>
+      ${ordersTable(O.slice(0, 5))}
+    </section>`;
 }
 
 /** Columnas apiladas por mes (liquidado abajo, por liquidar arriba). */

@@ -34,9 +34,8 @@ function companyCounts() {
 
 function companyPage(cur) {
   const d = S.panel.data;
-  const company = isCompanyAdmin() ? 'Tu constructora' : 'Tu obra';
   switch (cur) {
-    case 'resumen': return { title: 'Resumen', sub: company, content: dashboardContent(), counts: companyCounts() };
+    case 'resumen': return { title: `Hola, ${esc((S.session.user.fullName || '').split(' ')[0])}`, sub: isCompanyAdmin() ? 'Así va tu constructora hoy' : 'Así va tu obra hoy', content: dashboardContent(), counts: companyCounts(), big: true };
     case 'aprobaciones': return approvalsPage();
     case 'saldos': return {
       title: isCompanyAdmin() ? 'Saldos' : 'Mis saldos', sub: 'Lo que publicaste y en qué estado está',
@@ -57,24 +56,39 @@ function companyPage(cur) {
   }
 }
 
-/* ---------------- resumen ---------------- */
-function projectCards() {
-  const d = S.panel.data, P = d.projects || [], L = d.listings || [], O = d.orders || [];
-  if (!P.length) return noData('Sin obras', 'Crea tu primera obra para publicar saldos.');
-  return `<div class="pcards">${P.map(p => {
-    const pl = L.filter(l => l.projectId === p.id), po = O.filter(o => o.projectId === p.id && o.status !== 'CANCELLED');
-    return `<div class="projcard"><div><h3>${esc(p.name)}</h3><span class="loc" style="margin-top:4px">${ICON.pin}${esc(p.district)} · ${p.status === 'ACTIVE' ? 'Activa' : 'Cerrada'}</span></div>
-      <div class="metrics"><div><b>${pl.filter(l => l.status === 'PUBLISHED').length}</b><span>Publicados</span></div><div><b>${po.length}</b><span>Pedidos</span></div><div><b>${money0(po.filter(o => o.status === 'CLOSED').reduce((a, o) => a + num(o.netTotal), 0))}</b><span>Recuperado</span></div></div></div>`;
-  }).join('')}</div>`;
-}
-
 /* ---------------- saldos ---------------- */
+/* Dibujo para los saldos que aún no tienen foto: un tono por categoría y unas cajas de material. */
+const PH_TINTS = ['#e8eef6', '#fbeee6', '#e9f3ec', '#f4eee2', '#eeeaf6', '#e6f1f3'];
+function placeholderArt(l) {
+  const tint = PH_TINTS[(num(l.categoryId) || 0) % PH_TINTS.length];
+  return `<span class="scard-ph" style="background:${tint}" aria-hidden="true"><svg viewBox="0 0 120 80" fill="none">
+    <rect x="22" y="38" width="34" height="26" rx="3" fill="#fff" stroke="#0f2a4a" stroke-opacity=".35" stroke-width="2"/>
+    <rect x="58" y="30" width="40" height="34" rx="3" fill="#fff" stroke="#0f2a4a" stroke-opacity=".35" stroke-width="2"/>
+    <rect x="36" y="18" width="30" height="20" rx="3" fill="#f26b3a" fill-opacity=".85"/>
+    <path d="M10 66h100" stroke="#0f2a4a" stroke-opacity=".25" stroke-width="2" stroke-linecap="round"/>
+    <path d="M70 40h16M70 47h10" stroke="#0f2a4a" stroke-opacity=".3" stroke-width="2" stroke-linecap="round"/></svg></span>`;
+}
+function listingCard(l) {
+  return `<button class="scard" onclick="openListing('${l.id}')" aria-label="${esc(l.title)}">
+    <span class="scard-media">${l.photos[0]?.url ? authImg(l.photos[0].url, 'scard-img') : placeholderArt(l)}<span class="scard-badge">${listingBadge(l)}</span>${l.photos.length ? `<span class="scard-n">${l.photos.length} ${l.photos.length === 1 ? 'foto' : 'fotos'}</span>` : ''}</span>
+    <span class="scard-b">
+      <span class="scard-price"><b>${money(l.price.unitPriceWithIgv)}</b><small>recibes ${money(l.price.netUnitPrice)}</small></span>
+      <span class="scard-t">${esc(l.title)}</span>
+      <span class="loc">${ICON.pin}${esc(projName(l.projectId))}</span>
+      <span class="scard-meta"><span>${qty(l.quantityAvailable)} de ${esc(uqty(l.quantityTotal, l.unitCode))}</span><span>Recojo ${fmtDate(l.pickupDeadline)}</span></span>
+      ${l.status === 'OBSERVED' && l.reviewNote ? `<span class="scard-note">${esc(l.reviewNote)}</span>` : ''}${l.status === 'REJECTED' && l.rejectionNote ? `<span class="scard-note">Nivel ${l.rejectedLevel}: ${esc(l.rejectionNote)}</span>` : ''}
+    </span></button>`;
+}
 function listingsContent() {
-  const L = S.panel.data.listings || [], f = S.panel.filter;
+  const L = S.panel.data.listings || [], f = S.panel.filter, view = S.panel.view || 'cards';
   const rows = L.filter(l => f === 'ALL' || l.status === f);
-  const opts = [['ALL', 'Todos'], ['DRAFT', 'Borradores'], ['PENDING_APPROVAL', 'Por aprobar'], ['REJECTED', 'Rechazados'], ['PENDING_REVIEW', 'En revisión de Obrix'], ['OBSERVED', 'Observados'], ['PUBLISHED', 'Publicados'], ['PAUSED', 'Pausados'], ['SOLD_OUT', 'Agotados'], ['EXPIRED', 'Vencidos']];
-  return `${chips(opts, f, 'setFilter')}
-    ${rows.length ? `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Obra</th><th>Disponible</th><th>Precio comprador</th><th>Recojo hasta</th><th>Estado</th></tr></thead><tbody>
+  const opts = [['ALL', 'Todos'], ['DRAFT', 'Borradores'], ['PENDING_APPROVAL', 'Por aprobar'], ['REJECTED', 'Rechazados'], ['PENDING_REVIEW', 'En revisión de Obrix'], ['OBSERVED', 'Observados'], ['PUBLISHED', 'Publicados'], ['PAUSED', 'Pausados'], ['SOLD_OUT', 'Agotados'], ['EXPIRED', 'Vencidos']]
+    .map(([k, label]) => { const n = k === 'ALL' ? L.length : L.filter(l => l.status === k).length; return [k, `${label}${n ? ` <span class="chip-n">${n}</span>` : ''}`, n]; })
+    .filter(([k, , n]) => k === 'ALL' || n || k === f);
+  const toggle = `<div class="segctl" role="group" aria-label="Vista"><button aria-pressed="${view === 'cards'}" onclick="S.panel.view='cards'; render()">Tarjetas</button><button aria-pressed="${view === 'table'}" onclick="S.panel.view='table'; render()">Lista</button></div>`;
+  const body = !rows.length ? noData('Nada en esta vista', 'Publica tu primer saldo con el botón "Publicar saldo".')
+    : view === 'cards' ? `<div class="sgrid">${rows.map(listingCard).join('')}</div>`
+    : `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Obra</th><th>Disponible</th><th>Precio comprador</th><th>Recojo hasta</th><th>Estado</th></tr></thead><tbody>
       ${rows.map(l => `<tr class="click" tabindex="0" onclick="openListing('${l.id}')" onkeydown="if(event.key==='Enter')openListing('${l.id}')">
         <td><div class="cellprod">${authImg(l.photos[0]?.url, 'thumb')}<span><b>${esc(l.title)}</b><small>${esc(l.publicCode)} · ${l.photos.length} ${l.photos.length === 1 ? 'foto' : 'fotos'}</small></span></div></td>
         <td>${esc(projName(l.projectId))}</td>
@@ -82,7 +96,8 @@ function listingsContent() {
         <td class="num">${money(l.price.unitPriceWithIgv)}<br><small class="muted">recibes ${money(l.price.netUnitPrice)}</small></td>
         <td>${fmtDate(l.pickupDeadline)}</td>
         <td>${listingBadge(l)}${l.status === 'OBSERVED' && l.reviewNote ? `<br><small class="muted">${esc(l.reviewNote)}</small>` : ''}${l.status === 'REJECTED' && l.rejectionNote ? `<br><small class="muted">Nivel ${l.rejectedLevel}: ${esc(l.rejectionNote)}</small>` : ''}</td></tr>`).join('')}
-    </tbody></table></div>` : noData('Nada en esta vista', 'Publica tu primer saldo con el botón "Publicar saldo".')}`;
+    </tbody></table></div>`;
+  return `<div class="list-tools">${chips(opts, f, 'setFilter')}${toggle}</div>${body}`;
 }
 function newListing() { S.panel.edit = null; S.panel.form = null; goPanel('publicar'); }
 
