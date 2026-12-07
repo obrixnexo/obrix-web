@@ -20,14 +20,63 @@ async function loadObrixSection(section) {
     d.orgs = await api('/api/admin/organizations?' + p);
   } else if (section === 'solicitudes') {
     d.leads = await api('/api/admin/leads');
+  } else if (section === 'cobro') {
+    d.pay = await api('/api/admin/settings/payment-instructions');
+    S.panel.payErr = {};
   }
 }
 function obrixFilter(f) { S.panel.filter = f; loadSection(); }
 let obrixSearchTimer;
 function obrixSearch(v) { S.panel.q = v; clearTimeout(obrixSearchTimer); obrixSearchTimer = setTimeout(loadSection, 350); }
 
+/* ---------------- datos de cobro ---------------- */
+const PAY_FIELDS = [
+  ['holder', 'Titular de la cuenta', { max: 120, ph: 'OBRIX NEXO S.A.C.', req: true }],
+  ['bank', 'Banco', { max: 60, ph: 'BCP' }],
+  ['account', 'Número de cuenta', { max: 30, ph: '191-12345678-0-12', mode: 'numeric' }],
+  ['cci', 'CCI (20 dígitos)', { max: 20, ph: '00219100123456780123', mode: 'numeric' }],
+  ['yape', 'Yape o Plin (celular)', { max: 9, ph: '987654321', mode: 'tel' }]
+];
+const isPlaceholderPay = pi => !pi || /por configurar/i.test(`${pi.holder} ${pi.account} ${pi.yape}`);
+function payPage() {
+  const v = S.panel.data.pay || {}, pi = v.instructions || {}, err = S.panel.payErr || {}, admin = hasRole('ADMIN_OBRIX');
+  const val = k => isPlaceholderPay(pi) && /por configurar/i.test(pi[k] || '') ? '' : (pi[k] || '');
+  return {
+    title: 'Datos de cobro', sub: 'La cuenta de Obrix donde paga el comprador. Aparece en su pedido y en el seguimiento',
+    content: `${isPlaceholderPay(pi) ? `<div class="alert alert-warning"><b>Faltan los datos reales.</b> Hasta completarlos, los compradores ven "por configurar" al pagar.</div>` : ''}
+      <div class="pay-grid">
+        <form class="form-card" onsubmit="event.preventDefault(); savePay()" novalidate>
+          ${PAY_FIELDS.map(([k, label, o]) => `<label class="field ${err[k] ? 'err' : ''}"><span class="label">${label}${o.req ? '' : ' <span class="muted">(opcional)</span>'}</span>
+            <input class="input" id="pi-${k}" maxlength="${o.max}" ${o.mode ? `inputmode="${o.mode}"` : ''} placeholder="${esc(o.ph)}" value="${esc(val(k))}" ${admin ? '' : 'disabled'} oninput="payPreview()">
+            ${err[k] ? `<span class="help">${esc(err[k])}</span>` : ''}</label>`).join('')}
+          <p class="help">Pon al menos una cuenta bancaria o un Yape o Plin. Revisa cada número dos veces: el comprador transfiere a lo que diga aquí.</p>
+          ${admin ? `<div class="actions"><button class="btn btn-primary" id="pi-save" type="submit">Guardar datos de cobro</button></div>`
+            : '<p class="muted">Solo el administrador de Obrix puede cambiar estos datos.</p>'}
+          ${v.updatedAt ? `<p class="muted" style="font-size:12.5px">Última actualización: ${fmtDT(v.updatedAt)}</p>` : ''}
+        </form>
+        <div class="dash-card"><h4>Así lo ve el comprador</h4><div id="pi-preview">${paymentInstructionsHTML(pi, 1180)}</div>
+          <p class="muted" style="font-size:12.5px">Ejemplo con un pedido de S/ 1,180.00.</p></div>
+      </div>`
+  };
+}
+function payForm() { return Object.fromEntries(PAY_FIELDS.map(([k]) => [k, (document.getElementById('pi-' + k)?.value || '').trim()])); }
+function payPreview() { const el = document.getElementById('pi-preview'); if (el) el.innerHTML = paymentInstructionsHTML(payForm(), 1180); }
+async function savePay() {
+  const body = payForm(), btn = document.getElementById('pi-save');
+  if (btn) btn.disabled = true;
+  try {
+    S.panel.data.pay = await api('/api/admin/settings/payment-instructions', { method: 'PUT', body });
+    S.panel.payErr = {}; toast('Datos de cobro guardados.'); render();
+  } catch (e) {
+    S.panel.payErr = e.fields || {}; render();
+    PAY_FIELDS.forEach(([k]) => { const i = document.getElementById('pi-' + k); if (i) i.value = body[k]; }); payPreview();
+    fail(e);
+  }
+}
+
 function obrixPage(cur) {
   const d = S.panel.data, f = S.panel.filter;
+  if (cur === 'cobro') return payPage();
   if (cur === 'revision') {
     const items = d.queue?.items || [];
     return {

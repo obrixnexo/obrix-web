@@ -725,3 +725,8 @@ p.todo-ok svg { width: 18px; height: 18px; color: var(--success); flex: none; }
   .list-tools .chip { flex: none; }
 }
 @media (max-width: 860px) { .hdr-bell { display: none; } }
+
+/* datos de cobro */
+.pay-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pay-grid .form-card { display: grid; gap: 14px; padding: 22px; }
+@media (max-width: 900px) { .pay-grid { grid-template-columns: minmax(0, 1fr); } }

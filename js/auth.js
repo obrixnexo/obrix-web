@@ -94,7 +94,8 @@ function panelNav() {
   const k = panelKind();
   if (k === 'obrix') return [
     { id: 'revision', label: 'Revisión de saldos', icon: 'shield' }, { id: 'pedidos', label: 'Pedidos y pagos', icon: 'bag' },
-    { id: 'constructoras', label: 'Constructoras', icon: 'brief' }, { id: 'solicitudes', label: 'Solicitudes', icon: 'inbox' }];
+    { id: 'constructoras', label: 'Constructoras', icon: 'brief' }, { id: 'solicitudes', label: 'Solicitudes', icon: 'inbox' },
+    { id: 'cobro', label: 'Datos de cobro', icon: 'wallet' }];
   const approvals = isApprover() ? [{ id: 'aprobaciones', label: 'Aprobaciones', icon: 'stamp' }] : [];
   if (k === 'empresa') return [
     { id: 'resumen', label: 'Resumen', icon: 'home' }, ...approvals, { id: 'saldos', label: 'Saldos', icon: 'list' },
