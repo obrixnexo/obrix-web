@@ -66,7 +66,7 @@ function viewTerms() {
       <li>Obrix intermedia la venta: los compradores pagan a Obrix y Obrix te liquida tu precio neto después de la entrega.</li>
       <li>Cada saldo pasa por la aprobación de tu constructora y por la revisión de Obrix antes de publicarse.</li>
       <li>Publicas solo material que tu constructora puede vender, con datos, fotos y cantidades reales.</li>
-      <li>Entregas en obra solo pedidos que Obrix marcó como pagados, dentro de la fecha límite de recojo.</li>
+      <li>Entregas en obra solo pedidos que Obrix marcó como pagados, en el horario de recojo coordinado.</li>
     </ul>
     <a class="btn btn-secondary" href="${esc(termsUrl())}" target="_blank" rel="noopener">Leer los términos completos</a>
     <label class="privacy"><input type="checkbox" id="tc-ok" required> <span>Leí y acepto los términos y condiciones de Obrix Nexo.</span></label>

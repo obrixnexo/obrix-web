@@ -102,13 +102,13 @@ function approvalsPage() {
         <label class="field"><span class="label">Enviado desde</span><input class="input" id="af-from" type="date" value="${esc(f.from || '')}" onchange="approvalFilter('from', this.value)"></label>
         <label class="field"><span class="label">Hasta</span><input class="input" id="af-to" type="date" value="${esc(f.to || '')}" onchange="approvalFilter('to', this.value)"></label>
       </div>
-      ${items.length ? `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Obra</th><th>Cantidad</th><th>Precio esperado</th><th>Recojo hasta</th><th>Lo cargó</th><th>Enviado</th><th></th></tr></thead><tbody>
+      ${items.length ? `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Obra</th><th>Cantidad</th><th>Precio esperado</th><th>Almacén</th><th>Lo cargó</th><th>Enviado</th><th></th></tr></thead><tbody>
         ${items.map(i => { const l = i.listing; return `<tr class="click" tabindex="0" onclick="openApproval('${l.id}')" onkeydown="if(event.key==='Enter')openApproval('${l.id}')">
           <td><div class="cellprod">${authImg(l.photos[0]?.url, 'thumb')}<span><b>${esc(l.title)}</b><small>${esc(l.publicCode)} · ${esc(CONDITION[l.condition])}</small></span></div></td>
           <td>${esc(i.projectName)}<br><small class="muted">${esc(i.district)}</small></td>
           <td class="num">${esc(uqty(l.quantityTotal, l.unitCode))}</td>
           <td class="num">${money(l.price.netUnitPrice)}<br><small class="muted">comprador ${money(l.price.unitPriceWithIgv)}</small></td>
-          <td>${fmtDate(l.pickupDeadline)}</td>
+          <td>${esc(STORAGE[l.storageType] || '—')}</td>
           <td>${esc(i.loadedBy)}</td><td>${fmtDT(l.submittedAt)}</td>
           <td>${i.canAct ? '<button class="btn btn-primary btn-sm">Revisar</button>' : '<span class="badge b-neutral">Lo cargaste tú</span>'}</td></tr>`; }).join('')}
       </tbody></table></div>`
@@ -151,11 +151,11 @@ function approvalDrawer(o) {
           <dt>Estado</dt><dd>${esc(CONDITION[l.condition])}</dd>
           <dt>Marca</dt><dd>${esc(l.brand || '—')}</dd>
           <dt>Peso unitario</dt><dd>${l.unitWeightKg ? qty(l.unitWeightKg) + ' kg' : '—'}</dd>
-          <dt>Recojo hasta</dt><dd>${fmtDate(l.pickupDeadline)}</dd>
+          ${storageKV(l)}
           <dt>Ubicación</dt><dd>${esc(i.projectName)} · ${esc(i.projectAddress || '')}, ${esc(i.district)}</dd>
           <dt>Responsable de obra</dt><dd>${esc(i.responsibleName || '—')}${i.responsiblePhone ? ' · ' + esc(i.responsiblePhone) : ''}</dd>
           <dt>Lo cargó</dt><dd>${esc(i.loadedBy)}${i.submittedBy && i.submittedBy !== i.loadedBy ? ` · lo envió ${esc(i.submittedBy)}` : ''}</dd>
-          <dt>Descripción</dt><dd>${esc(l.description || '—')}</dd>
+          <dt>Detalles</dt><dd>${esc(l.description || '—')}</dd>
         </dl>
         ${timelineHTML(o.timeline)}
         ${o.rejecting ? `<div class="box"><h4>Rechazar saldo</h4>

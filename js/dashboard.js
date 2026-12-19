@@ -62,8 +62,9 @@ function dashData() {
   const byMaterial = group(o => (o.items || []).map(i => [i.title.trim().toLowerCase(), i.title, num(i.netAmount)]));
 
   const published = L.filter(l => l.status === 'PUBLISHED');
-  const expiring = published.filter(l => l.pickupDeadline && daysUntil(l.pickupDeadline) <= 14)
-    .sort((a, b) => a.pickupDeadline.localeCompare(b.pickupDeadline));
+  // Material que vence pronto (cemento, pinturas, químicos…): fecha de vencimiento de la plantilla.
+  const expiring = L.filter(l => ['PUBLISHED', 'PAUSED', 'DRAFT'].includes(l.status) && l.expiryDate && daysUntil(l.expiryDate) <= 30)
+    .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate));
   const count = st => L.filter(l => st.includes(l.status)).length;
   return {
     months, keys, byMonth, byProject, byMaterial, expiring,
@@ -139,7 +140,7 @@ function todoList(D) {
   const fix = L.filter(l => ['REJECTED', 'OBSERVED'].includes(l.status)).length;
   if (fix) items.push({ tone: 'bad', icon: DI.alert, text: `${fix} ${fix === 1 ? 'saldo para corregir' : 'saldos para corregir'}`, act: `S.panel.nextFilter='${D.hasRejected ? 'REJECTED' : 'OBSERVED'}'; goPanel('saldos')` });
   if (D.toDeliver) items.push({ tone: 'ok', icon: ICON.truck, text: `${D.toDeliver} ${D.toDeliver === 1 ? 'pedido pagado espera' : 'pedidos pagados esperan'} entrega`, act: "S.panel.nextFilter='CONFIRMED'; goPanel('pedidos')" });
-  D.expiring.slice(0, 3).forEach(l => { const n = daysUntil(l.pickupDeadline); items.push({ tone: n <= 3 ? 'bad' : 'warn', icon: DI.clock, text: `${esc(l.title)}`, sub: n <= 0 ? 'Vence hoy' : n === 1 ? 'Vence mañana' : `Vence en ${n} días`, act: `openListing('${l.id}')` }); });
+  D.expiring.slice(0, 3).forEach(l => { const n = daysUntil(l.expiryDate); items.push({ tone: n <= 7 ? 'bad' : 'warn', icon: DI.clock, text: `${esc(l.title)}`, sub: n < 0 ? 'El material ya venció' : n === 0 ? 'El material vence hoy' : n === 1 ? 'El material vence mañana' : `El material vence en ${n} días`, act: `openListing('${l.id}')` }); });
   if (!items.length) return `<p class="todo-ok">${ICON.check} Todo al día: nada pendiente por ahora.</p>`;
   return `<ul class="todo">${items.map(i => `<li><button class="todo-${i.tone}" onclick="${i.act}"><span class="todo-ic">${i.icon}</span><span class="todo-t">${i.text}${i.sub ? `<small>${esc(i.sub)}</small>` : ''}</span>${DI.chev}</button></li>`).join('')}</ul>`;
 }

@@ -82,11 +82,11 @@ function obrixPage(cur) {
     return {
       title: 'Revisión de saldos', sub: 'Ya aprobados por su constructora: revisa fotos, datos y precio antes de publicarlos',
       content: `${chips([['ALL', 'Por revisar'], ['OBSERVED', 'Observados (esperan a la constructora)']], f, 'obrixFilter')}
-        ${items.length ? `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Constructora · obra</th><th>Cantidad</th><th>Precio neto</th><th>Recojo hasta</th><th>Enviado</th><th></th></tr></thead><tbody>
+        ${items.length ? `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Constructora · obra</th><th>Cantidad</th><th>Precio neto</th><th>Almacén</th><th>Enviado</th><th></th></tr></thead><tbody>
           ${items.map(i => `<tr class="click" onclick="openReview('${i.organizationId}','${i.id}')"><td><b>${esc(i.title)}</b><br><small class="muted">${esc(i.publicCode)} · ${esc(i.categoryName)} · ${i.photoCount} ${i.photoCount === 1 ? 'foto' : 'fotos'}</small></td>
             <td>${esc(i.organizationName)}<br><small class="muted">${esc(i.projectName)} · ${esc(i.district)}</small></td>
             <td class="num">${esc(uqty(i.quantityTotal, i.unitCode))}</td><td class="num">${money(i.netUnitPrice)}</td>
-            <td>${fmtDate(i.pickupDeadline)}</td><td>${fmtDT(i.submittedAt)}</td>
+            <td>${esc(STORAGE[i.storageType] || '—')}</td><td>${fmtDT(i.submittedAt)}</td>
             <td><button class="btn btn-primary btn-sm">Revisar</button></td></tr>`).join('')}
         </tbody></table></div>` : noData('Nada por revisar', 'Llegan aquí los saldos que ya aprobó su constructora.')}`,
       counts: { revision: f === 'ALL' ? (d.queue?.totalItems || '') : '' }
@@ -166,8 +166,8 @@ function reviewDrawer(o) {
           <dt>Cantidad</dt><dd>${esc(uqty(l.quantityTotal, l.unitCode))}${l.minOrderQuantity ? ` · mínimo ${qty(l.minOrderQuantity)}` : ''}</dd>
           <dt>Marca</dt><dd>${esc(l.brand || '—')}</dd>
           <dt>Peso unitario</dt><dd>${l.unitWeightKg ? qty(l.unitWeightKg) + ' kg' : '—'}</dd>
-          <dt>Recojo hasta</dt><dd>${fmtDate(l.pickupDeadline)}</dd>
-          <dt>Descripción</dt><dd>${esc(l.description || '—')}</dd>
+          ${storageKV(l)}
+          <dt>Detalles</dt><dd>${esc(l.description || '—')}</dd>
         </dl>
         <div class="box"><h4>Precio</h4><dl class="kv num">
           <dt>Neto constructora</dt><dd>${money(p.netUnitPrice)}</dd>

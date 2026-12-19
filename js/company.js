@@ -75,7 +75,7 @@ function listingCard(l) {
       <span class="scard-price"><b>${money(l.price.unitPriceWithIgv)}</b><small>recibes ${money(l.price.netUnitPrice)}</small></span>
       <span class="scard-t">${esc(l.title)}</span>
       <span class="loc">${ICON.pin}${esc(projName(l.projectId))}</span>
-      <span class="scard-meta"><span>${qty(l.quantityAvailable)} de ${esc(uqty(l.quantityTotal, l.unitCode))}</span><span>Recojo ${fmtDate(l.pickupDeadline)}</span></span>
+      <span class="scard-meta"><span>${qty(l.quantityAvailable)} de ${esc(uqty(l.quantityTotal, l.unitCode))}</span>${l.storageType ? `<span>Almacén ${esc(STORAGE[l.storageType].toLowerCase())}</span>` : ''}</span>
       ${l.status === 'OBSERVED' && l.reviewNote ? `<span class="scard-note">${esc(l.reviewNote)}</span>` : ''}${l.status === 'REJECTED' && l.rejectionNote ? `<span class="scard-note">Nivel ${l.rejectedLevel}: ${esc(l.rejectionNote)}</span>` : ''}
     </span></button>`;
 }
@@ -88,13 +88,13 @@ function listingsContent() {
   const toggle = `<div class="segctl" role="group" aria-label="Vista"><button aria-pressed="${view === 'cards'}" onclick="S.panel.view='cards'; render()">Tarjetas</button><button aria-pressed="${view === 'table'}" onclick="S.panel.view='table'; render()">Lista</button></div>`;
   const body = !rows.length ? noData('Nada en esta vista', 'Publica tu primer saldo con el botón "Publicar saldo".')
     : view === 'cards' ? `<div class="sgrid">${rows.map(listingCard).join('')}</div>`
-    : `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Obra</th><th>Disponible</th><th>Precio comprador</th><th>Recojo hasta</th><th>Estado</th></tr></thead><tbody>
+    : `<div class="tablewrap"><table><thead><tr><th>Saldo</th><th>Obra</th><th>Disponible</th><th>Precio comprador</th><th>Almacén</th><th>Estado</th></tr></thead><tbody>
       ${rows.map(l => `<tr class="click" tabindex="0" onclick="openListing('${l.id}')" onkeydown="if(event.key==='Enter')openListing('${l.id}')">
         <td><div class="cellprod">${authImg(l.photos[0]?.url, 'thumb')}<span><b>${esc(l.title)}</b><small>${esc(l.publicCode)} · ${l.photos.length} ${l.photos.length === 1 ? 'foto' : 'fotos'}</small></span></div></td>
         <td>${esc(projName(l.projectId))}</td>
         <td class="num">${qty(l.quantityAvailable)} <small class="muted">de ${esc(uqty(l.quantityTotal, l.unitCode))}</small></td>
         <td class="num">${money(l.price.unitPriceWithIgv)}<br><small class="muted">recibes ${money(l.price.netUnitPrice)}</small></td>
-        <td>${fmtDate(l.pickupDeadline)}</td>
+        <td>${esc(STORAGE[l.storageType] || '—')}</td>
         <td>${listingBadge(l)}${l.status === 'OBSERVED' && l.reviewNote ? `<br><small class="muted">${esc(l.reviewNote)}</small>` : ''}${l.status === 'REJECTED' && l.rejectionNote ? `<br><small class="muted">Nivel ${l.rejectedLevel}: ${esc(l.rejectionNote)}</small>` : ''}</td></tr>`).join('')}
     </tbody></table></div>`;
   return `<div class="list-tools">${chips(opts, f, 'setFilter')}${toggle}</div>${body}`;
@@ -109,10 +109,13 @@ function initPublishForm() {
   S.panel.form = e ? {
     editId: e.id, projectId: e.projectId, categoryId: e.categoryId, unitCode: e.unitCode, title: e.title, brand: e.brand || '',
     condition: e.condition, quantityTotal: e.quantityTotal, minOrderQuantity: e.minOrderQuantity ?? '', netUnitPrice: e.price.netUnitPrice,
-    unitWeightKg: e.unitWeightKg ?? '', pickupDeadline: e.pickupDeadline, description: e.description || '', files: []
+    unitWeightKg: e.unitWeightKg ?? '', description: e.description || '', element: e.element || '', lotSerial: e.lotSerial || '',
+    lengthCm: e.lengthCm ?? '', widthCm: e.widthCm ?? '', heightCm: e.heightCm ?? '', storageType: e.storageType || '',
+    storageEntryDate: e.storageEntryDate || '', expiryDate: e.expiryDate || '', lastInspectionDate: e.lastInspectionDate || '', files: []
   } : {
     editId: null, projectId: active[0]?.id || '', categoryId: S.ref.categories[0]?.id || '', unitCode: 'UND', title: '', brand: '',
-    condition: 'NUEVO_SELLADO', quantityTotal: '', minOrderQuantity: '', netUnitPrice: '', unitWeightKg: '', pickupDeadline: todayPlus(30), description: '', files: []
+    condition: 'NUEVO_SELLADO', quantityTotal: '', minOrderQuantity: '', netUnitPrice: '', unitWeightKg: '', description: '',
+    element: '', lotSerial: '', lengthCm: '', widthCm: '', heightCm: '', storageType: '', storageEntryDate: '', expiryDate: '', lastInspectionDate: '', files: []
   };
   if (S.panel.form.netUnitPrice) updatePricePreview();
 }
@@ -138,7 +141,7 @@ function publishForm() {
   const projects = (S.panel.data.projects || []).filter(p => p.status === 'ACTIVE' || p.id === f.projectId);
   if (!projects.length) return noData('No tienes obras activas', isCompanyAdmin() ? 'Crea una obra en "Obras" para publicar saldos.' : 'Pide al Admin de tu constructora que te asigne una obra.');
   const inp = (k, label, o = {}) => `<label class="field"><span class="label">${label}</span><input class="input ${o.num ? 'num' : ''}" id="pf-${k}" ${o.type ? `type="${o.type}"` : ''} ${o.step ? `step="${o.step}"` : ''} ${o.min != null ? `min="${o.min}"` : ''} ${o.max ? `maxlength="${o.max}"` : ''} ${o.req ? 'required' : ''} value="${esc(f[k])}" placeholder="${esc(o.ph || '')}" oninput="pf('${k}', this.value)">${o.help ? `<span class="help">${o.help}</span>` : ''}</label>`;
-  const sel = (k, label, options) => `<label class="field"><span class="label">${label}</span><select class="select" id="pf-${k}" onchange="pf('${k}', this.value)">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(f[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const sel = (k, label, options, o = {}) => `<label class="field"><span class="label">${label}</span><select class="select" id="pf-${k}" ${o.req ? 'required' : ''} onchange="pf('${k}', this.value)">${o.ph ? `<option value="" ${f[k] ? '' : 'selected'} disabled>${esc(o.ph)}</option>` : ''}${options.map(([v, l]) => `<option value="${esc(v)}" ${String(f[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
   return `<form style="display:grid;gap:20px" onsubmit="submitListing(event)">
     ${f.editId ? `<div class="banner">${ICON.shield}<span>Si el saldo ya estaba enviado, rechazado o publicado, al guardar vuelve a aprobación de tu constructora (nivel 1). Las fotos se cambian desde el detalle del saldo.</span></div>` : `
     <div class="form-card"><h3>Fotos del material (hasta 8)</h3>
@@ -151,8 +154,10 @@ function publishForm() {
       <div class="grid2">
         ${sel('projectId', 'Obra', projects.map(p => [p.id, `${p.name} · ${p.district}`]))}
         ${sel('categoryId', 'Categoría', S.ref.categories.map(c => [c.id, c.name]))}
-        ${inp('title', 'Nombre del material', { ph: 'Inodoro one piece blanco', max: 150, req: true })}
+        ${inp('element', 'Elemento (opcional)', { ph: 'Perno', max: 80 })}
+        ${inp('title', 'Nombre del material', { ph: 'Abrazadera 02 orejas 22 mm', max: 150, req: true })}
         ${inp('brand', 'Marca (opcional)', { ph: 'Trebol', max: 80 })}
+        ${inp('lotSerial', 'Lote / serie (opcional)', { max: 60 })}
         ${sel('condition', 'Estado', Object.entries(CONDITION))}
         ${sel('unitCode', 'Unidad', S.ref.units.map(u => [u.code, u.name]))}
       </div>
@@ -161,12 +166,24 @@ function publishForm() {
         ${inp('minOrderQuantity', 'Pedido mínimo (opcional)', { type: 'number', step: '0.01', min: 0.01, num: true, ph: '2' })}
         ${inp('unitWeightKg', 'Peso por unidad kg (opcional)', { type: 'number', step: '0.001', min: 0.001, num: true, ph: '25' })}
       </div>
+      <div class="grid3">
+        ${inp('lengthCm', 'Largo cm (opcional)', { type: 'number', step: '0.01', min: 0.01, num: true })}
+        ${inp('widthCm', 'Ancho cm (opcional)', { type: 'number', step: '0.01', min: 0.01, num: true })}
+        ${inp('heightCm', 'Alto cm (opcional)', { type: 'number', step: '0.01', min: 0.01, num: true })}
+      </div>
       <div class="grid2">
         ${inp('netUnitPrice', 'Tu precio por unidad (S/, sin IGV)', { type: 'number', step: '0.01', min: 0.01, num: true, req: true, ph: '100.00', help: 'Lo que recibe la constructora por unidad.' })}
         <div class="field"><span class="label">Precio al comprador</span><div class="price-preview" id="pf-preview">${previewHTML(f.preview)}</div></div>
       </div>
-      ${inp('pickupDeadline', 'Fecha límite de recojo', { type: 'date', req: true, help: 'Después de esta fecha el saldo vence y sale del catálogo.' })}
-      <label class="field"><span class="label">Descripción (opcional)</span><textarea class="textarea" id="pf-description" maxlength="2000" placeholder="Cómo está almacenado, si está en su empaque original, acceso para camión…" oninput="pf('description', this.value)">${esc(f.description)}</textarea></label>
+      <label class="field"><span class="label">Detalles (opcional)</span><textarea class="textarea" id="pf-description" maxlength="2000" placeholder="Cómo está almacenado, si está en su empaque original, acceso para camión…" oninput="pf('description', this.value)">${esc(f.description)}</textarea></label>
+    </div>
+    <div class="form-card"><h3>Almacenamiento</h3>
+      <div class="grid2">
+        ${sel('storageType', 'Tipo de almacén', Object.entries(STORAGE), { req: true, ph: 'Elige el tipo de almacén' })}
+        ${inp('storageEntryDate', 'Fecha de ingreso a almacén (opcional)', { type: 'date' })}
+        ${inp('expiryDate', 'Fecha de vencimiento (opcional)', { type: 'date', help: 'Solo si el material vence (cemento, pinturas, químicos…).' })}
+        ${inp('lastInspectionDate', 'Fecha de última inspección (opcional)', { type: 'date' })}
+      </div>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap">
       <button type="button" class="btn btn-secondary" onclick="S.panel.form=null; S.panel.edit=null; goPanel('saldos')">Cancelar</button>
@@ -191,7 +208,10 @@ function listingBody(f) {
   return {
     projectId: f.projectId, categoryId: Number(f.categoryId), unitCode: f.unitCode, title: f.title.trim(), brand: f.brand.trim() || null,
     condition: f.condition, quantityTotal: n(f.quantityTotal), minOrderQuantity: n(f.minOrderQuantity), netUnitPrice: n(f.netUnitPrice),
-    unitWeightKg: n(f.unitWeightKg), pickupDeadline: f.pickupDeadline, description: f.description.trim() || null
+    unitWeightKg: n(f.unitWeightKg), description: f.description.trim() || null,
+    element: f.element.trim() || null, lotSerial: f.lotSerial.trim() || null,
+    lengthCm: n(f.lengthCm), widthCm: n(f.widthCm), heightCm: n(f.heightCm), storageType: f.storageType || null,
+    storageEntryDate: f.storageEntryDate || null, expiryDate: f.expiryDate || null, lastInspectionDate: f.lastInspectionDate || null
   };
 }
 async function submitListing(e) {
@@ -288,7 +308,7 @@ function listingDrawer(o) {
       ${st === 'PENDING_REVIEW' ? `<div class="banner">${ICON.shield}<span>Tu constructora ya lo aprobó. Obrix lo está revisando y te avisaremos cuando esté en la tienda.</span></div>` : ''}
       ${st === 'PENDING_APPROVAL' ? `<div class="banner">${ICON.stamp}<span>Esperando la aprobación de tu constructora: nivel ${l.approvalLevelCurrent}${l.approvalLevelsTotal > 1 ? ' de ' + l.approvalLevelsTotal : ''}. Mientras tanto no se puede editar.</span></div>` : ''}
       ${st === 'REJECTED' ? `<div class="box internal"><h4>Rechazado en el nivel ${l.rejectedLevel}</h4><p>${esc(l.rejectionNote || '')}</p><p class="help">Corrige lo indicado y reenvíalo: vuelve a empezar en el nivel 1.</p></div>` : ''}
-      ${st === 'EXPIRED' ? `<div class="banner">Pasó la fecha límite de recojo. Para volver a ofrecerlo, crea un saldo nuevo.</div>` : ''}
+      ${st === 'EXPIRED' ? `<div class="banner">Este saldo venció con la fecha de recojo que tenía antes. Para volver a ofrecerlo, crea un saldo nuevo.</div>` : ''}
       <div class="box"><h4>Fotos <span class="muted" style="font-weight:400;font-size:12px">${l.photos.length}/8</span></h4>
         ${l.photos.length ? `<div class="photo-grid">${l.photos.map((ph, i) => `<div class="photo-item">${authImg(ph.url)}${i === 0 ? '<span class="cover">Portada</span>' : ''}${editable ? `<div class="ph-actions">${i > 0 ? `<button onclick="makeCover('${ph.id}')">Portada</button>` : ''}<button onclick="if(confirm('¿Quitar esta foto?'))listingAction('/photos/${ph.id}','DELETE',undefined,'Foto quitada.')">Quitar</button></div>` : ''}</div>`).join('')}</div>` : '<p class="help">Sin fotos todavía.</p>'}
         ${editable && l.photos.length < 8 ? `<label class="btn btn-secondary btn-sm" style="justify-self:start">${ICON.upload} Subir fotos<input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onchange="uploadListingPhotos(this)"></label>${st === 'PUBLISHED' || st === 'PAUSED' ? '<p class="help">Agregar una foto a un saldo publicado lo devuelve a la revisión de Obrix.</p>' : ''}` : ''}
@@ -305,9 +325,10 @@ function listingDrawer(o) {
       <dl class="kv num">
         <dt>Disponible</dt><dd>${qty(l.quantityAvailable)} de ${esc(uqty(l.quantityTotal, l.unitCode))}</dd>
         <dt>Pedido mínimo</dt><dd>${l.minOrderQuantity ? esc(uqty(l.minOrderQuantity, l.unitCode)) : 'Sin mínimo'}</dd>
-        <dt>Recojo hasta</dt><dd>${fmtDate(l.pickupDeadline)}</dd>
         <dt>Marca</dt><dd>${esc(l.brand || '—')}</dd>
-        <dt>Descripción</dt><dd>${esc(l.description || '—')}</dd>
+        ${l.unitWeightKg ? `<dt>Peso por unidad</dt><dd>${qty(l.unitWeightKg)} kg</dd>` : ''}
+        ${storageKV(l)}
+        <dt>Detalles</dt><dd>${esc(l.description || '—')}</dd>
         ${l.publishedAt ? `<dt>Publicado</dt><dd>${fmtDT(l.publishedAt)}</dd>` : ''}
         ${st === 'PUBLISHED' ? `<dt>En el catálogo</dt><dd><a class="link" href="#/saldo/${esc(l.publicCode)}" target="_blank" rel="noopener">Ver como comprador</a></dd>` : ''}
       </dl>

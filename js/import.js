@@ -13,29 +13,50 @@
  * ===================================================================== */
 'use strict';
 
-const IMPORT_MAX_ROWS = 500;
+const IMPORT_MAX_ROWS = 1000;
 const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 const IMPORT_PARALLEL = 3;          // saldos que se crean a la vez (suave con el servidor)
 const IMPORT_SHEET = 'Saldos';
 
-/* Mismas columnas y límites que el formulario "Publicar saldo". */
+/*
+ * Columnas de la plantilla de saldos (de la A a la U), en el orden que acordó el equipo de Obrix.
+ * header: título en la plantilla. group: título de grupo que va encima (DIMENSIONES, ALMACENAMIENTO).
+ * flat: título cuando la hoja tiene una sola fila de títulos (archivo de filas por corregir).
+ * alias: otros títulos que también se reconocen al leer (plantilla anterior o escrita a mano).
+ * ref: solo de referencia; se lee pero la plataforma usa sus propios datos (constructora y distrito de la obra).
+ */
 const IMPORT_COLS = [
-  { key: 'project', header: 'Obra', req: true, width: 34 },
-  { key: 'category', header: 'Categoría', req: true, width: 30 },
-  { key: 'title', header: 'Nombre del material', req: true, width: 42 },
-  { key: 'brand', header: 'Marca', width: 18 },
-  { key: 'condition', header: 'Estado', req: true, width: 24 },
-  { key: 'unit', header: 'Unidad', req: true, width: 20 },
-  { key: 'quantityTotal', header: 'Cantidad', req: true, width: 12 },
-  { key: 'minOrderQuantity', header: 'Pedido mínimo', width: 15 },
-  { key: 'unitWeightKg', header: 'Peso por unidad (kg)', width: 19 },
-  { key: 'netUnitPrice', header: 'Tu precio por unidad (S/ sin IGV)', req: true, width: 24 },
-  { key: 'pickupDeadline', header: 'Fecha límite de recojo', req: true, width: 21 },
-  { key: 'description', header: 'Descripción', width: 50 }
+  { key: 'company', header: 'Empresa', ref: true, width: 18 },
+  { key: 'project', header: 'Obra', req: true, width: 32 },
+  { key: 'district', header: 'Distrito', ref: true, width: 18 },
+  { key: 'category', header: 'Categoría', req: true, width: 28 },
+  { key: 'element', header: 'Elemento', width: 14 },
+  { key: 'title', header: 'Descripción', req: true, width: 46, alias: ['Nombre del material'] },
+  { key: 'brand', header: 'Marca', width: 14 },
+  { key: 'lotSerial', header: 'Lote / Serie', width: 12 },
+  { key: 'unit', header: 'Unidad', req: true, width: 15 },
+  { key: 'quantityTotal', header: 'Cantidad', req: true, width: 11 },
+  { key: 'minOrderQuantity', header: 'Pedido mínimo', width: 11 },
+  { key: 'unitWeightKg', header: 'Peso unitario (kg)', group: 'DIMENSIONES', width: 11, alias: ['Peso por unidad (kg)'] },
+  { key: 'lengthCm', header: 'L (cm)', flat: 'Largo (cm)', group: 'DIMENSIONES', width: 8, alias: ['L', 'Largo'] },
+  { key: 'widthCm', header: 'A (cm)', flat: 'Ancho (cm)', group: 'DIMENSIONES', width: 8, alias: ['A', 'Ancho'] },
+  { key: 'heightCm', header: 'H (cm)', flat: 'Alto (cm)', group: 'DIMENSIONES', width: 8, alias: ['H', 'Alto'] },
+  { key: 'netUnitPrice', header: 'Tu precio por unidad (S/ sin IGV)', req: true, width: 16 },
+  { key: 'storageType', header: 'Tipo de almacén', req: true, group: 'ALMACENAMIENTO', width: 15 },
+  { key: 'storageEntryDate', header: 'Fecha de ingreso a almacén', group: 'ALMACENAMIENTO', width: 14 },
+  { key: 'expiryDate', header: 'Fecha de vencimiento', group: 'ALMACENAMIENTO', width: 14 },
+  { key: 'lastInspectionDate', header: 'Fecha de última inspección', group: 'ALMACENAMIENTO', width: 14 },
+  { key: 'condition', header: 'Estado', req: true, group: 'ALMACENAMIENTO', width: 15 }
 ];
+const IMPORT_FIRST_ROW = 5;          // en la plantilla: fila 2 grupo EMPRESA, filas 3 y 4 títulos, datos desde la 5
 const colHeader = c => c.header + (c.req ? ' *' : '');
-const colLetter = i => String.fromCharCode(65 + i);
+const colLetter = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26));
 const colOf = key => IMPORT_COLS.findIndex(c => c.key === key);
+/** Listas de la plantilla, escritas como en la plantilla del equipo de Obrix. */
+const TEMPLATE_CONDITIONS = ['NUEVO SELLADO', 'NUEVO ABIERTO', 'POCO USADO', 'REGULAR', 'MUY USADO'];
+const TEMPLATE_STORAGE = ['ABIERTO', 'SEMIABIERTO', 'CERRADO', 'SEMICERRADO', 'HERMÉTICO'];
+/** Abreviaturas de unidad que usan los sistemas de almacén y que no son el código de la plataforma. */
+const UNIT_ALIASES = { GL: 'GALON', GLN: 'GALON', CJA: 'CAJA', RO: 'ROLLO', RLL: 'ROLLO', UNID: 'UND', UN: 'UND', PZA: 'UND' };
 
 /* ---------------- utilidades ---------------- */
 /** Texto comparable: sin tildes, minúsculas, solo letras y números. */
@@ -126,7 +147,7 @@ function importStart(o) {
   }
   return `<div class="modal-b">
       <div class="imp-step"><span class="imp-n">1</span><div><b>Descarga la plantilla</b>
-        <p class="muted">Trae las mismas columnas del formulario y listas para elegir obra, categoría, estado y unidad.</p>
+        <p class="muted">Columnas de la A a la U, con listas para elegir obra, categoría, unidad, tipo de almacén y estado.</p>
         <button type="button" class="btn btn-secondary btn-sm" onclick="downloadImportTemplate()">Descargar plantilla</button></div></div>
       <div class="imp-step"><span class="imp-n">2</span><div><b>Llénala con tus saldos</b>
         <p class="muted">Una fila por saldo, hasta ${IMPORT_MAX_ROWS} por archivo. Las fotos no van en el Excel: se agregan después.</p></div></div>
@@ -161,9 +182,9 @@ function importPreview(o) {
       ${skip.length ? `<div><h4 class="imp-h">Ya cargadas</h4><div class="tablewrap"><table><thead><tr><th>Fila</th><th>Material</th><th>Saldo existente</th></tr></thead><tbody>
         ${skip.slice(0, SHOW).map(r => `<tr><td class="num">${r.row}</td><td class="imp-t">${esc(short(r.titleText))}</td><td>${esc(r.existing)}</td></tr>`).join('')}
         </tbody></table></div><p class="muted" style="margin:6px 0 0">Ya existe un saldo con ese nombre en esa obra. Si es otro lote, cambia el nombre en el Excel.</p></div>` : ''}
-      ${ok.length ? `<div><h4 class="imp-h">Listas para crear</h4><div class="tablewrap"><table><thead><tr><th>Fila</th><th>Material</th><th>Obra</th><th>Cantidad</th><th>Tu precio</th><th>Recojo hasta</th></tr></thead><tbody>
+      ${ok.length ? `<div><h4 class="imp-h">Listas para crear</h4><div class="tablewrap"><table><thead><tr><th>Fila</th><th>Material</th><th>Obra</th><th>Cantidad</th><th>Tu precio</th><th>Almacén</th></tr></thead><tbody>
         ${ok.slice(0, SHOW).map(r => `<tr><td class="num">${r.row}</td><td class="imp-t">${esc(short(r.data.title))}</td><td>${esc(projects.get(r.data.projectId) || '—')}</td>
-          <td class="num">${esc(uqty(r.data.quantityTotal, r.data.unitCode))}</td><td class="num">${money(r.data.netUnitPrice)}</td><td>${fmtDate(r.data.pickupDeadline)}</td></tr>`).join('')}
+          <td class="num">${esc(uqty(r.data.quantityTotal, r.data.unitCode))}</td><td class="num">${money(r.data.netUnitPrice)}</td><td>${esc(STORAGE[r.data.storageType] || '—')}</td></tr>`).join('')}
         </tbody></table></div>${ok.length > SHOW ? `<p class="muted">…y ${ok.length - SHOW} más.</p>` : ''}</div>` : ''}
       <div class="banner">${ICON.shield}<span>Se crean como <b>borradores</b>. Después abre cada uno, agrega al menos una foto y envíalo a aprobación de tu constructora.</span></div>
     </div>
@@ -204,41 +225,56 @@ function importDone(o) {
 }
 
 /* ---------------- plantilla ---------------- */
+const HEAD_REQ = 'FF0F2A4A', HEAD_OPT = 'FF4A5D75', HEAD_GROUP = 'FF2F4A6B';
+function headCell(cell, text, argb) {
+  cell.value = text;
+  cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+  cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb } };
+  cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  cell.border = { top: { style: 'thin', color: { argb: 'FFFFFFFF' } }, left: { style: 'thin', color: { argb: 'FFFFFFFF' } }, bottom: { style: 'thin', color: { argb: 'FFFFFFFF' } }, right: { style: 'thin', color: { argb: 'FFFFFFFF' } } };
+}
+
 async function downloadImportTemplate() {
   try {
     await loadExcelLib();
     const projects = importProjects(), cats = S.ref.categories || [], units = S.ref.units || [];
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Obrix Nexo';
-    const ws = wb.addWorksheet(IMPORT_SHEET, { views: [{ state: 'frozen', ySplit: 1 }] });
+    const ws = wb.addWorksheet(IMPORT_SHEET, { views: [{ state: 'frozen', ySplit: IMPORT_FIRST_ROW - 1 }] });
     const help = wb.addWorksheet('Cómo llenarla');
-    const lists = wb.addWorksheet('Listas');
+    const lists = wb.addWorksheet('Base de datos');
 
     // Listas para los desplegables (hoja oculta)
     const listCols = [['Obras', projects.map(projectLabel)], ['Categorías', cats.map(c => c.name)],
-      ['Unidades', units.map(u => u.name)], ['Estados', Object.values(CONDITION)]];
+      ['Unidades', units.map(u => u.name)], ['Estados', TEMPLATE_CONDITIONS], ['Distrito', DISTRICTS], ['Tipo de almacén', TEMPLATE_STORAGE]];
     listCols.forEach(([title, values], i) => {
       lists.getCell(1, i + 1).value = title; lists.getCell(1, i + 1).font = { bold: true };
       values.forEach((v, j) => { lists.getCell(j + 2, i + 1).value = v; });
       lists.getColumn(i + 1).width = 36;
     });
     lists.state = 'hidden';
-    const listRef = (i, n) => `Listas!$${colLetter(i)}$2:$${colLetter(i)}$${Math.max(n, 1) + 1}`;
+    const listRef = (i, n) => `'Base de datos'!$${colLetter(i)}$2:$${colLetter(i)}$${Math.max(n, 1) + 1}`;
 
-    // Encabezados
-    ws.columns = IMPORT_COLS.map(c => ({ header: colHeader(c), key: c.key, width: c.width }));
-    const head = ws.getRow(1);
-    head.height = 32;
-    head.eachCell((cell, i) => {
-      const c = IMPORT_COLS[i - 1];
-      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: c.req ? 'FF0F2A4A' : 'FF4A5D75' } };
-      cell.alignment = { vertical: 'middle', wrapText: true };
+    // Títulos: fila 2 = EMPRESA (A a U); filas 3 y 4 = columnas (las de un grupo llevan el grupo arriba)
+    IMPORT_COLS.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; });
+    const lastCol = colLetter(IMPORT_COLS.length - 1);
+    ws.mergeCells(`A2:${lastCol}2`);
+    headCell(ws.getCell('A2'), 'EMPRESA', HEAD_REQ);
+    IMPORT_COLS.forEach((c, i) => {
+      const L = colLetter(i), color = c.req ? HEAD_REQ : HEAD_OPT;
+      if (!c.group) { ws.mergeCells(`${L}3:${L}4`); headCell(ws.getCell(`${L}3`), colHeader(c), color); return; }
+      headCell(ws.getCell(`${L}4`), colHeader(c), color);
+      if (IMPORT_COLS[i - 1]?.group !== c.group) {
+        let end = i; while (IMPORT_COLS[end + 1]?.group === c.group) end++;
+        ws.mergeCells(`${L}3:${colLetter(end)}3`);
+        headCell(ws.getCell(`${L}3`), c.group, HEAD_GROUP);
+      }
     });
+    ws.getRow(2).height = 18; ws.getRow(3).height = 18; ws.getRow(4).height = 40;
 
-    // Formatos y validaciones (filas 2 a 501)
-    const last = IMPORT_MAX_ROWS + 1;
-    const range = key => `${colLetter(colOf(key))}2:${colLetter(colOf(key))}${last}`;
+    // Formatos y validaciones (filas 5 a 504)
+    const first = IMPORT_FIRST_ROW, last = IMPORT_FIRST_ROW + IMPORT_MAX_ROWS - 1;
+    const range = key => `${colLetter(colOf(key))}${first}:${colLetter(colOf(key))}${last}`;
     const list = (key, i, n, what) => ws.dataValidations.add(range(key), {
       type: 'list', allowBlank: true, formulae: [listRef(i, n)], showErrorMessage: true, errorStyle: 'stop',
       errorTitle: 'Valor no válido', error: `Elige ${what} de la lista.`
@@ -246,30 +282,38 @@ async function downloadImportTemplate() {
     list('project', 0, projects.length, 'una obra');
     list('category', 1, cats.length, 'una categoría');
     list('unit', 2, units.length, 'una unidad');
-    list('condition', 3, 3, 'un estado');
+    list('condition', 3, TEMPLATE_CONDITIONS.length, 'un estado');
+    list('district', 4, DISTRICTS.length, 'un distrito');
+    list('storageType', 5, TEMPLATE_STORAGE.length, 'un tipo de almacén');
     const positive = (key, label) => ws.dataValidations.add(range(key), {
       type: 'decimal', operator: 'greaterThan', allowBlank: true, formulae: [0], showErrorMessage: true,
       errorStyle: 'stop', errorTitle: 'Número no válido', error: `${label} debe ser un número mayor a 0.`
     });
     positive('quantityTotal', 'La cantidad'); positive('minOrderQuantity', 'El pedido mínimo');
     positive('unitWeightKg', 'El peso'); positive('netUnitPrice', 'El precio');
-    ws.dataValidations.add(range('title'), { type: 'textLength', operator: 'lessThanOrEqual', allowBlank: true, formulae: [150], showErrorMessage: true, errorTitle: 'Muy largo', error: 'Máximo 150 caracteres.' });
-    ws.dataValidations.add(range('brand'), { type: 'textLength', operator: 'lessThanOrEqual', allowBlank: true, formulae: [80], showErrorMessage: true, errorTitle: 'Muy largo', error: 'Máximo 80 caracteres.' });
-    ws.dataValidations.add(range('description'), { type: 'textLength', operator: 'lessThanOrEqual', allowBlank: true, formulae: [2000], showErrorMessage: true, errorTitle: 'Muy largo', error: 'Máximo 2000 caracteres.' });
-    ws.dataValidations.add(range('pickupDeadline'), { type: 'date', operator: 'greaterThan', allowBlank: true, formulae: [new Date(Date.UTC(2020, 0, 1))], showErrorMessage: true, errorTitle: 'Fecha no válida', error: 'Escribe una fecha como 31/12/2026.' });
-    ['quantityTotal', 'minOrderQuantity', 'netUnitPrice'].forEach(k => { ws.getColumn(colOf(k) + 1).numFmt = '#,##0.00'; });
+    positive('lengthCm', 'El largo'); positive('widthCm', 'El ancho'); positive('heightCm', 'El alto');
+    const maxLen = (key, n) => ws.dataValidations.add(range(key), { type: 'textLength', operator: 'lessThanOrEqual', allowBlank: true, formulae: [n], showErrorMessage: true, errorTitle: 'Muy largo', error: `Máximo ${n} caracteres.` });
+    maxLen('title', 150); maxLen('brand', 80); maxLen('element', 80); maxLen('lotSerial', 60);
+    ['storageEntryDate', 'expiryDate', 'lastInspectionDate'].forEach(k => {
+      ws.dataValidations.add(range(k), { type: 'date', operator: 'greaterThan', allowBlank: true, formulae: [new Date(Date.UTC(1990, 0, 1))], showErrorMessage: true, errorTitle: 'Fecha no válida', error: 'Escribe una fecha como 31/12/2026.' });
+      ws.getColumn(colOf(k) + 1).numFmt = 'dd/mm/yyyy';
+    });
+    ['quantityTotal', 'minOrderQuantity', 'netUnitPrice', 'lengthCm', 'widthCm', 'heightCm'].forEach(k => { ws.getColumn(colOf(k) + 1).numFmt = '#,##0.00'; });
     ws.getColumn(colOf('unitWeightKg') + 1).numFmt = '0.000';
-    ws.getColumn(colOf('pickupDeadline') + 1).numFmt = 'dd/mm/yyyy';
 
     // Hoja de ayuda
     help.getColumn(1).width = 4; help.getColumn(2).width = 110;
     const tips = [
-      'En la hoja "Saldos" llena una fila por cada saldo. No cambies ni muevas los títulos de la fila 1.',
+      `En la hoja "Saldos" llena una fila por cada saldo, desde la fila ${IMPORT_FIRST_ROW}. No cambies ni muevas los títulos.`,
       'Las columnas con * son obligatorias. Las demás puedes dejarlas vacías.',
-      'Obra, Categoría, Estado y Unidad: elige de la lista desplegable de cada celda.',
-      'Cantidad, pedido mínimo y precio: solo números, hasta 2 decimales. Peso: hasta 3 decimales.',
-      'Tu precio es lo que quieres recibir por unidad, sin IGV. Obrix calcula el precio que ve el comprador.',
-      'Fecha límite de recojo: día/mes/año (por ejemplo 31/12/2026). No puede ser una fecha pasada.',
+      'Obra, Categoría, Unidad, Tipo de almacén y Estado: elige de la lista desplegable de cada celda.',
+      'Empresa y Distrito son de referencia: la plataforma usa tu constructora y el distrito de la obra que elijas.',
+      'Descripción es el nombre del material tal como lo verá el comprador (por ejemplo: Abrazadera 02 orejas 22 mm).',
+      'Elemento sirve para agrupar dentro de la categoría (perno, pico…). Por ahora puedes dejarlo vacío.',
+      'Cantidad y pedido mínimo: solo números, hasta 2 decimales. Peso unitario en kg, hasta 3 decimales.',
+      'Dimensiones L, A y H (largo, ancho y alto) en centímetros, hasta 2 decimales.',
+      'Tu precio es lo que quieres recibir por unidad, sin IGV. Si tiene más de 2 decimales, se redondea. Obrix calcula el precio que ve el comprador.',
+      'Fechas de ingreso, vencimiento y última inspección: día/mes/año (por ejemplo 31/12/2026).',
       `Máximo ${IMPORT_MAX_ROWS} saldos por archivo.`,
       'Las fotos no van en el Excel. Después de la carga, abre cada saldo en "Borradores", agrega sus fotos y envíalo a aprobación.',
       'Si una fila tiene errores, la plataforma te dice cuál y qué corregir. Las filas que ya se crearon se omiten si vuelves a subir el archivo.'
@@ -282,11 +326,13 @@ async function downloadImportTemplate() {
     });
     const ex = tips.length + 5;
     help.getCell(ex, 2).value = 'Ejemplo de una fila bien llenada:'; help.getCell(ex, 2).font = { bold: true };
-    const sample = [projects[0] ? projectLabel(projects[0]) : 'Edificio Los Pinos · Santiago de Surco', cats[0]?.name || 'Sanitarios y grifería',
-      'Inodoro one piece blanco', 'Trebol', Object.values(CONDITION)[0], units[0]?.name || 'Unidad', 40, 5, 32.5, 115, '31/12/2026', 'En caja original, almacenado bajo techo'];
-    IMPORT_COLS.forEach((c, i) => {
-      help.getCell(ex + 1 + i, 2).value = `${c.header}: ${sample[i]}`;
-    });
+    const p0 = projects[0];
+    const sample = { company: 'Constructora ABC', project: p0 ? projectLabel(p0) : 'Edificio Los Pinos · Santiago de Surco',
+      district: p0?.district || 'Santiago de Surco', category: cats[0]?.name || 'Accesorios', element: 'Abrazadera',
+      title: 'Abrazadera 02 orejas 22 mm', brand: 'Stanley', lotSerial: 'L-2026-04', unit: units.find(u => u.code === 'UND')?.name || 'Unidad',
+      quantityTotal: 9, minOrderQuantity: '(vacío)', unitWeightKg: 0.05, lengthCm: 2.2, widthCm: 2.2, heightCm: 1, netUnitPrice: 7.1,
+      storageType: 'CERRADO', storageEntryDate: '15/03/2026', expiryDate: '(vacío)', lastInspectionDate: '01/12/2026', condition: 'NUEVO SELLADO' };
+    IMPORT_COLS.forEach((c, i) => { help.getCell(ex + 1 + i, 2).value = `${c.flat || c.header}: ${sample[c.key]}`; });
 
     downloadBlob(await wb.xlsx.writeBuffer(), 'plantilla-saldos-obrix.xlsx');
     toast('Plantilla descargada.');
@@ -336,26 +382,45 @@ function cellValue(cell) {
 }
 
 function parseImportSheet(wb) {
-  const ws = wb.getWorksheet(IMPORT_SHEET) || wb.worksheets.find(w => w.state !== 'hidden' && w.name !== 'Cómo llenarla');
+  const ws = wb.getWorksheet(IMPORT_SHEET) || wb.worksheets.find(w => w.state === 'visible' && !['Cómo llenarla', 'Base de datos', 'Listas'].includes(w.name));
   if (!ws) return { error: 'El archivo no tiene la hoja "Saldos". Usa la plantilla de Obrix.' };
 
-  // Ubica cada columna por su título (así no importa si se movió alguna).
+  // Ubica la fila de títulos (la que dice "Cantidad") y, si existe, la fila de subtítulos de los grupos
+  // (DIMENSIONES y ALMACENAMIENTO). Así se lee la plantilla de dos filas y también una de una sola fila.
+  const names = c => [c.header, c.flat, ...(c.alias || [])].filter(Boolean).map(fold);
+  const keyOf = text => IMPORT_COLS.find(c => names(c).includes(text))?.key;
+  const textsOf = r => { const t = []; ws.getRow(r).eachCell((cell, col) => { const f = fold(cellValue(cell)); if (f) t[col] = f; }); return t; };
+  let main = 0;
+  for (let r = 1; r <= Math.min(ws.rowCount, 10) && !main; r++) if (textsOf(r).includes('cantidad')) main = r;
+  if (!main) return { error: 'No se encontraron los títulos de la plantilla (por ejemplo "Cantidad"). Usa la plantilla de Obrix sin cambiar los títulos.' };
+  const groupKeys = IMPORT_COLS.filter(c => c.group).map(c => c.key);
+  const below = textsOf(main + 1);
+  const hasSub = below.filter(t => groupKeys.includes(keyOf(t))).length >= 2;
+  const mainTexts = textsOf(main);
+  const oldLayout = mainTexts.includes(fold('Nombre del material'));   // plantilla anterior: "Descripción" era el detalle
   const pos = {};
-  ws.getRow(1).eachCell((cell, col) => {
-    const f = fold(cellValue(cell));
-    const c = IMPORT_COLS.find(c => fold(c.header) === f);
-    if (c && !(c.key in pos)) pos[c.key] = col;
-  });
+  const cols = Math.max(mainTexts.length, below.length);
+  for (let col = 1; col < cols; col++) {
+    const t = (hasSub && below[col]) || mainTexts[col];
+    if (!t) continue;
+    const key = (oldLayout && t === fold('Descripción')) || t === fold('Detalles') ? 'description'
+      : oldLayout && t === fold('Nombre del material') ? 'title' : keyOf(t);
+    if (key && !(key in pos)) pos[key] = col;
+  }
   const missing = IMPORT_COLS.filter(c => c.req && !(c.key in pos)).map(c => c.header);
-  if (missing.length) return { error: `Faltan columnas en la fila 1: ${missing.join(', ')}. Usa la plantilla de Obrix sin cambiar los títulos.` };
+  if (missing.length) return { error: oldLayout
+    ? 'Este archivo es de la plantilla anterior. Descarga la plantilla nueva (paso 1) y pasa tus saldos a esa.'
+    : `Faltan columnas: ${missing.join(', ')}. Usa la plantilla de Obrix sin cambiar los títulos.` };
 
+  const keys = [...IMPORT_COLS.map(c => c.key), ...(pos.description ? ['description'] : [])];
   const ctx = importContext();
   const rows = [];
-  for (let r = 2; r <= ws.rowCount; r++) {
+  for (let r = (hasSub ? main + 1 : main) + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const raw = {};
-    IMPORT_COLS.forEach(c => { raw[c.key] = c.key in pos ? cellValue(row.getCell(pos[c.key])) : null; });
-    if (Object.values(raw).every(v => v === null)) continue;          // fila vacía
+    keys.forEach(k => { raw[k] = k in pos ? cellValue(row.getCell(pos[k])) : null; });
+    // Fila vacía (las columnas de referencia o una fórmula sola no cuentan como datos)
+    if (IMPORT_COLS.filter(c => !c.ref).every(c => raw[c.key] === null)) continue;
     if (rows.length >= IMPORT_MAX_ROWS) return { error: `El archivo tiene más de ${IMPORT_MAX_ROWS} saldos. Divídelo en varios archivos.` };
     rows.push(checkImportRow(r, raw, ctx));
   }
@@ -375,12 +440,16 @@ function importContext() {
   const categoryByKey = new Map((S.ref.categories || []).map(c => [fold(c.name), c.id]));
   const unitByKey = new Map();
   (S.ref.units || []).forEach(u => { unitByKey.set(fold(u.name), u.code); unitByKey.set(fold(u.code), u.code); });
+  Object.entries(UNIT_ALIASES).forEach(([alias, code]) => { if (unitByKey.has(fold(code)) && !unitByKey.has(fold(alias))) unitByKey.set(fold(alias), code); });
   const conditionByKey = new Map();
   Object.entries(CONDITION).forEach(([code, label]) => { conditionByKey.set(fold(label), code); conditionByKey.set(fold(code), code); });
-  conditionByKey.set(fold('Nuevo abierto'), 'NUEVO_ABIERTO'); conditionByKey.set(fold('Usado'), 'USADO_BUEN_ESTADO');
+  conditionByKey.set(fold('Nuevo abierto'), 'NUEVO_ABIERTO'); conditionByKey.set(fold('Usado'), 'POCO_USADO');
+  conditionByKey.set(fold('Usado, buen estado'), 'POCO_USADO');
+  const storageByKey = new Map();
+  Object.entries(STORAGE).forEach(([code, label]) => { storageByKey.set(fold(label), code); storageByKey.set(fold(code), code); });
   const existing = new Map();
   (S.panel.data.listings || []).forEach(l => existing.set(l.projectId + '|' + fold(l.title), l.publicCode));
-  return { projectByKey, categoryByKey, unitByKey, conditionByKey, existing, today: limaToday() };
+  return { projectByKey, categoryByKey, unitByKey, conditionByKey, storageByKey, existing, today: limaToday() };
 }
 
 /** Número desde una celda: acepta 12.5, "12,5", "1,250.50", "1.250,50" y "S/ 100". */
@@ -420,7 +489,7 @@ function parseDate(v) {
 
 function checkImportRow(rowNumber, raw, ctx) {
   const errors = [];
-  const text = v => v === null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim();
+  const text = v => v == null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim();
   const pick = (key, map, label) => {
     const t = text(raw[key]);
     if (!t) { errors.push(`Falta ${label}.`); return null; }
@@ -428,12 +497,12 @@ function checkImportRow(rowNumber, raw, ctx) {
     if (found === undefined) errors.push(`${cap(label)} "${t}" no está en la lista. Elige una opción de la lista desplegable.`);
     return found ?? null;
   };
-  const number = (key, label, { req, decimals, maxInt }) => {
+  const number = (key, label, { req, decimals, maxInt, round }) => {
     const n = parseNumber(raw[key]);
     if (n === null) { if (req) errors.push(`Falta ${label}.`); return null; }
     if (Number.isNaN(n)) { errors.push(`${cap(label)} debe ser un número.`); return null; }
     if (n <= 0) { errors.push(`${cap(label)} debe ser mayor a 0.`); return null; }
-    if (!decimalsOk(n, decimals)) { errors.push(`${cap(label)}: máximo ${decimals} decimales.`); return null; }
+    if (!round && !decimalsOk(n, decimals)) { errors.push(`${cap(label)}: máximo ${decimals} decimales.`); return null; }
     if (Math.trunc(n).toString().length > maxInt) { errors.push(`${cap(label)} es demasiado grande.`); return null; }
     return roundTo(n, decimals);
   };
@@ -444,22 +513,32 @@ function checkImportRow(rowNumber, raw, ctx) {
     return t;
   };
 
+  const date = (key, label) => {
+    const d = parseDate(raw[key]);
+    if (d === 'bad') { errors.push(`${cap(label)} no es válida. Escríbela como 31/12/2026.`); return null; }
+    return d;
+  };
+
   const projectId = pick('project', ctx.projectByKey, 'la obra');
   const categoryId = pick('category', ctx.categoryByKey, 'la categoría');
-  const title = limited('title', 'el nombre del material', 150, true);
+  const element = limited('element', 'el elemento', 80, false);
+  const title = limited('title', 'la descripción del material', 150, true);
   const brand = limited('brand', 'la marca', 80, false);
-  const condition = pick('condition', ctx.conditionByKey, 'el estado');
+  const lotSerial = limited('lotSerial', 'el lote / serie', 60, false);
   const unitCode = pick('unit', ctx.unitByKey, 'la unidad');
   const quantityTotal = number('quantityTotal', 'la cantidad', { req: true, decimals: 2, maxInt: 10 });
   const minOrderQuantity = number('minOrderQuantity', 'el pedido mínimo', { decimals: 2, maxInt: 10 });
-  const unitWeightKg = number('unitWeightKg', 'el peso por unidad', { decimals: 3, maxInt: 7 });
-  const netUnitPrice = number('netUnitPrice', 'el precio', { req: true, decimals: 2, maxInt: 8 });
-  const description = limited('description', 'la descripción', 2000, false);
-
-  let pickupDeadline = parseDate(raw.pickupDeadline);
-  if (pickupDeadline === null) errors.push('Falta la fecha límite de recojo.');
-  else if (pickupDeadline === 'bad') { errors.push('La fecha límite de recojo no es válida. Escríbela como 31/12/2026.'); pickupDeadline = null; }
-  else if (pickupDeadline < ctx.today) errors.push(`La fecha límite de recojo (${fmtDate(pickupDeadline)}) ya pasó.`);
+  const unitWeightKg = number('unitWeightKg', 'el peso unitario', { decimals: 3, maxInt: 7 });
+  const lengthCm = number('lengthCm', 'el largo (L)', { decimals: 2, maxInt: 8 });
+  const widthCm = number('widthCm', 'el ancho (A)', { decimals: 2, maxInt: 8 });
+  const heightCm = number('heightCm', 'el alto (H)', { decimals: 2, maxInt: 8 });
+  const netUnitPrice = number('netUnitPrice', 'el precio', { req: true, decimals: 2, maxInt: 8, round: true });
+  const storageType = pick('storageType', ctx.storageByKey, 'el tipo de almacén');
+  const storageEntryDate = date('storageEntryDate', 'la fecha de ingreso a almacén');
+  const expiryDate = date('expiryDate', 'la fecha de vencimiento');
+  const lastInspectionDate = date('lastInspectionDate', 'la fecha de última inspección');
+  const condition = pick('condition', ctx.conditionByKey, 'el estado');
+  const description = limited('description', 'el detalle', 2000, false);
 
   if (quantityTotal && minOrderQuantity && minOrderQuantity > quantityTotal) errors.push('El pedido mínimo no puede ser mayor que la cantidad.');
 
@@ -467,7 +546,8 @@ function checkImportRow(rowNumber, raw, ctx) {
   if (errors.length) return { ...base, status: 'error', errors };
 
   const existing = ctx.existing.get(projectId + '|' + fold(title));
-  const data = { projectId, categoryId, unitCode, title, description, brand, condition, quantityTotal, minOrderQuantity, netUnitPrice, unitWeightKg, pickupDeadline };
+  const data = { projectId, categoryId, unitCode, title, description, brand, condition, quantityTotal, minOrderQuantity, netUnitPrice, unitWeightKg,
+    element, lotSerial, lengthCm, widthCm, heightCm, storageType, storageEntryDate, expiryDate, lastInspectionDate };
   if (existing) return { ...base, status: 'skip', existing, data };
   return { ...base, status: 'ok', data, errors: [] };
 }
@@ -516,10 +596,11 @@ async function downloadImportPending() {
     await loadExcelLib();
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet(IMPORT_SHEET, { views: [{ state: 'frozen', ySplit: 1 }] });
-    ws.columns = [...IMPORT_COLS.map(c => ({ header: colHeader(c), key: c.key, width: c.width })),
+    ws.columns = [...IMPORT_COLS.map(c => ({ header: (c.flat || c.header) + (c.req ? ' *' : ''), key: c.key, width: c.width })),
+      ...(pending.some(r => r.raw.description) ? [{ header: 'Detalles', key: 'description', width: 40 }] : []),
       { header: 'Qué corregir', key: 'problem', width: 60 }, { header: 'Fila original', key: 'origin', width: 12 }];
     ws.getRow(1).font = { bold: true };
-    ws.getColumn(colOf('pickupDeadline') + 1).numFmt = 'dd/mm/yyyy';
+    ['storageEntryDate', 'expiryDate', 'lastInspectionDate'].forEach(k => { ws.getColumn(colOf(k) + 1).numFmt = 'dd/mm/yyyy'; });
     pending.forEach(r => {
       const values = { ...r.raw, problem: r.status === 'error' ? r.errors.join(' ') : (r.result?.msg || 'No se intentó: la carga se detuvo.'), origin: r.row };
       const added = ws.addRow(values);

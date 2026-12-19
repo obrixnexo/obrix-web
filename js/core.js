@@ -56,7 +56,19 @@ const DISTRICTS = ['Ate', 'Barranco', 'Breña', 'Callao', 'Carabayllo', 'Cercado
   'San Juan de Miraflores', 'San Luis', 'San Martín de Porres', 'San Miguel', 'Santa Anita', 'Santiago de Surco', 'Surquillo',
   'Villa El Salvador', 'Villa María del Triunfo'];
 
-const CONDITION = { NUEVO_SELLADO: 'Nuevo, sellado', NUEVO_ABIERTO: 'Nuevo, empaque abierto', USADO_BUEN_ESTADO: 'Usado, buen estado' };
+const CONDITION = { NUEVO_SELLADO: 'Nuevo, sellado', NUEVO_ABIERTO: 'Nuevo, empaque abierto', POCO_USADO: 'Poco usado', REGULAR: 'Regular', MUY_USADO: 'Muy usado' };
+const STORAGE = { ABIERTO: 'Abierto', SEMIABIERTO: 'Semiabierto', CERRADO: 'Cerrado', SEMICERRADO: 'Semicerrado', HERMETICO: 'Hermético' };
+/** Medidas "largo × ancho × alto cm" con las que tenga el saldo, o null si no tiene ninguna. */
+const measures = x => [x.lengthCm, x.widthCm, x.heightCm].every(v => v == null) ? null
+  : [x.lengthCm, x.widthCm, x.heightCm].map(v => v == null ? '—' : qty(v)).join(' × ') + ' cm';
+/** Filas de la ficha interna con los datos de la plantilla: elemento, lote, medidas, almacén y fechas. */
+const storageKV = l => `${l.element ? `<dt>Elemento</dt><dd>${esc(l.element)}</dd>` : ''}
+  ${l.lotSerial ? `<dt>Lote / serie</dt><dd>${esc(l.lotSerial)}</dd>` : ''}
+  ${measures(l) ? `<dt>Medidas (L × A × H)</dt><dd>${esc(measures(l))}</dd>` : ''}
+  <dt>Tipo de almacén</dt><dd>${esc(STORAGE[l.storageType] || '—')}</dd>
+  ${l.storageEntryDate ? `<dt>Ingreso a almacén</dt><dd>${fmtDate(l.storageEntryDate)}</dd>` : ''}
+  ${l.expiryDate ? `<dt>Vencimiento</dt><dd>${fmtDate(l.expiryDate)}</dd>` : ''}
+  ${l.lastInspectionDate ? `<dt>Última inspección</dt><dd>${fmtDate(l.lastInspectionDate)}</dd>` : ''}`;
 const LISTING_ST = {
   DRAFT: ['Borrador', 'b-neutral'], PENDING_APPROVAL: ['Por aprobar', 'b-warning'], REJECTED: ['Rechazado', 'b-danger'],
   PENDING_REVIEW: ['En revisión de Obrix', 'b-warning'], OBSERVED: ['Observado por Obrix', 'b-danger'],

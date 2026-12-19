@@ -133,7 +133,7 @@ function productCard(p) {
       <span class="pname">${esc(p.title)}</span>
       <span class="muted" style="font-size:12.5px">${esc(uqty(p.quantityAvailable, p.unitCode))} · ${esc(CONDITION[p.condition] || '')}</span>
       <span class="price">${money(p.unitPriceWithIgv)}<small>/ ${esc(p.unitName.toLowerCase())} con IGV</small></span>
-      <span class="loc">${ICON.pin}${esc(p.district)}, Lima · recojo hasta ${fmtDate(p.pickupDeadline)}</span>
+      <span class="loc">${ICON.pin}${esc(p.district)}, Lima</span>
     </div></button>`;
 }
 
@@ -165,7 +165,6 @@ function viewMarket() {
             <option value="recent" ${m.sort === 'recent' ? 'selected' : ''}>Más recientes</option>
             <option value="price_asc" ${m.sort === 'price_asc' ? 'selected' : ''}>Menor precio</option>
             <option value="price_desc" ${m.sort === 'price_desc' ? 'selected' : ''}>Mayor precio</option>
-            <option value="deadline" ${m.sort === 'deadline' ? 'selected' : ''}>Recojo más próximo</option>
           </select>
         </div>
       </div>
@@ -220,9 +219,10 @@ function detailHTML(o) {
           <div><span>Estado</span><b>${esc(CONDITION[d.condition])}</b></div>
           <div><span>Marca</span><b>${esc(d.brand || '—')}</b></div>
           <div><span>Peso unitario</span><b>${d.unitWeightKg ? qty(d.unitWeightKg) + ' kg' : '—'}</b></div>
+          <div><span>Medidas (L × A × H)</span><b>${esc(measures(d) || '—')}</b></div>
           <div><span>Obra</span><b>${esc(d.district)}, Lima</b></div>
           <div><span>Pedido mínimo</span><b>${d.minOrderQuantity ? esc(uqty(d.minOrderQuantity, d.unitCode)) : 'Sin mínimo'}</b></div>
-          <div><span>Recojo hasta</span><b>${fmtDate(d.pickupDeadline)}</b></div>
+          ${d.expiryDate ? `<div><span>Vence</span><b>${fmtDate(d.expiryDate)}</b></div>` : ''}
           <div><span>Código</span><b>${esc(d.publicCode)}</b></div>
         </div>
         ${d.description ? `<p class="muted">${esc(d.description)}</p>` : ''}
